@@ -37,7 +37,7 @@ function ImageResult({ call }: { call: ToolCall }) {
 			.filter(({ path }) => isLocalImage(path))
 			.map(({ path, alt = "", annotations }) => ({ path, alt, annotations }));
 	}, [request]);
-	return pictures.length > 0 ? <SessionImages session={call.session} pictures={pictures} /> : null;
+	return pictures.length > 0 ? <SessionImages session={call.session} entry={`tool:${call.toolCall}`} pictures={pictures} /> : null;
 }
 
 function Foot(props: AnswerFootProps) {
@@ -45,19 +45,21 @@ function Foot(props: AnswerFootProps) {
 	const pictures = useMemo(() => picturesIn(markdown), [markdown]);
 	return (
 		<>
-			{pictures.length > 0 && <Previews pictures={pictures} />}
+			{pictures.length > 0 && <Previews pictures={pictures} entry={`answer:${props.answer.key}`} />}
 			<props.BuiltIn {...props} />
 		</>
 	);
 }
 
-function Previews({ pictures }: { pictures: Picture[] }) {
+type GalleryInput = { entry: string; pictures: Picture[] };
+
+function Previews({ entry, pictures }: GalleryInput) {
 	const route = useRoute();
 	if (route.kind !== "target" && route.kind !== "at") return null;
-	return <SessionImages session={sessionOf(route.target.workspace)} pictures={pictures} />;
+	return <SessionImages session={sessionOf(route.target.workspace)} entry={entry} pictures={pictures} />;
 }
 
-function SessionImages({ session, pictures }: { session: SessionId; pictures: Picture[] }) {
+function SessionImages({ session, entry, pictures }: GalleryInput & { session: SessionId }) {
 	const location = useConversationLocation(session, undefined);
 	const devices = useThings(session, { kind: ThisDevice });
 	const device = devices.kind === "ready" ? devices.rows.at(-1) : undefined;
@@ -71,6 +73,7 @@ function SessionImages({ session, pictures }: { session: SessionId; pictures: Pi
 	return (
 		<Gallery
 			key={JSON.stringify([session, machine, folder])}
+			entry={JSON.stringify([session, machine, entry])}
 			files={hold.held.plain}
 			folder={folder}
 			pictures={pictures}
@@ -95,10 +98,10 @@ async function load(files: Access, path: string, ctx: Context) {
 		URL.revokeObjectURL(src);
 		return;
 	}
-	return { src, filename: lastName(path), width: image.naturalWidth, height: image.naturalHeight };
+	return { src, modified: file.modified, size: file.size, filename: lastName(path), width: image.naturalWidth, height: image.naturalHeight };
 }
 
-function Gallery({ files, folder, pictures }: { files: Access; folder: string; pictures: Picture[] }) {
+function Gallery({ files, folder, pictures, entry }: GalleryInput & { files: Access; folder: string }) {
 	const [items, setItems] = useState<PictureItem[]>([]);
 	const [settled, setSettled] = useState(false);
 	const run = useEffectEvent(useAction().overlap);
@@ -126,7 +129,9 @@ function Gallery({ files, folder, pictures }: { files: Access; folder: string; p
 			urls.push(result.value.src);
 			for (const index of indices) {
 				const { alt, annotations } = pictures[index];
-				loaded[index] = { ...result.value, alt: alt || result.value.filename, annotations };
+				const { modified, size, ...image } = result.value;
+				const key = JSON.stringify([entry, index, path, modified, size]);
+				loaded[index] = { ...image, key, path: pictures[index].path, alt: alt || image.filename, annotations };
 			}
 			setItems(loaded.filter(Boolean));
 		});
@@ -138,7 +143,7 @@ function Gallery({ files, folder, pictures }: { files: Access; folder: string; p
 			controller.abort();
 			urls.forEach((url) => URL.revokeObjectURL(url));
 		};
-	}, [files, folder, pictures]);
+	}, [files, folder, pictures, entry]);
 
 	return items.length > 0 ? <Viewer items={items} settled={settled} /> : null;
 }

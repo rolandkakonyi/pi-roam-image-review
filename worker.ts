@@ -9,8 +9,10 @@ const showImages = defineTool({
 	description:
 		"Show local images inline in the conversation. Group related images in one ordered gallery. " +
 		"Use absolute paths or paths relative to the session folder, not URLs. Optional alt text captions each image. " +
-		"Optional annotations use 0–1 image coordinates from top left: rectangle (x,y,width,height), arrow " +
-		"(x,y to toX,toY), pin (x,y), each with an optional label; or pen (points of x,y). " +
+		"Annotations use 0–1 coordinates from top left. Rectangle/ellipse (x,y,width,height), arrow (x,y,toX,toY), " +
+		"pin (x,y) take optional labels; text (x,y) requires a label. Pen/highlighter take points. " +
+		"For attached annotations.json feedback, reference marks by id. To revise, show the original path with " +
+		"the revised annotations, retaining ids. This creates a new gallery, not an edit to the source. " +
 		"Call directly, not via Code Mode, if the JSON exceeds 1,024 characters. Don't repeat paths in the reply. " +
 		"This requests previews, not file verification.",
 	parameters: GalleryRequest,

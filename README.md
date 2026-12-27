@@ -52,37 +52,68 @@ the original file. When zoomed in, arrow keys pan. Press Escape to return to cha
 
 ![The second of three images with its caption, navigation and download controls](screenshots/viewer.png)
 
-## Annotate an image
+## Review an image
 
-Open a thumbnail and choose **Annotate** (the pen icon). Drag to draw freehand,
-add an arrow or outline a rectangle. Choose **Pin**, tap a point and confirm
-an optional comment to add a numbered marker. Undo, redo and clear apply to the
-current image only. Finish with the check mark, then use the eye to compare
-with the original.
+Open a thumbnail, then choose **Annotate** (the pen icon). Use the color and
+width controls to style the next mark or change a selected mark. Width also
+controls the size of text and pins.
 
-![Annotating a landscape with arrows, a rectangle and a numbered comment](screenshots/annotations.png)
+![A selected comment with resize handles, layer switches and editing controls](screenshots/annotations.png)
 
-- **Attach to message** uploads a flattened PNG to the current conversation's
-  draft. Add your instructions and send when ready. Pi Roam shows a file chip
-  and supplies the image to the model on send, subject to its image budget.
-  PNGs over Pi Roam's 20 MiB image input limit can only be downloaded here.
-- **Download annotated PNG** in the editing toolbar saves a copy at the
-  original dimensions. The top download button always saves the original.
-- Your edits last while the gallery stays mounted, not across page reloads.
-  Save a copy before leaving. The plugin never changes the source file.
+- **Select** (V): click a mark to see its ID. Drag the mark to move it or a
+  corner to resize it. Use the pencil to edit a label or pin comment. Delete
+  or Backspace removes the selected mark. Escape clears the selection.
+- **Select area** (S): drag a rectangle anywhere, even over marks. You can
+  also drag empty space with Select. Move the rectangle or drag a corner,
+  then copy or download just that region as a PNG. The toolbar shows the
+  output size in pixels. Clear the selection to return to full-image export.
+- **Draw**: pen (P), highlighter (H), arrow (A), rectangle (R), ellipse (E),
+  text (T) or numbered pin (I). Press Enter to save a label or Escape to cancel.
+- **Agent** and **Mine** switch layers independently, even while editing.
+  Adding a mark shows your layer. The eye hides all marks or shows both layers.
+  **Clear** removes only visible marks on the current image.
+- **Undo** with Ctrl/Cmd+Z and **Redo** with Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y.
+  History is per image and lasts while the gallery stays mounted in the transcript.
+
+The check mark exits editing. Pi Roam saves committed marks and layer visibility
+for your account in this browser, separately for each image occurrence. Reopen
+the conversation or reload to keep working. Changing a file's modification time
+or size starts a fresh review. Storage can be cleared or evicted when full;
+download a copy for long-term use. The original file never changes.
+
+### Share a review
+
+Copy and download in the editing toolbar use the original resolution and only
+include visible annotations. Clipboard access requires browser permission.
+The top download button always saves the unmodified original.
+
+**Attach to message** adds two uploads to the conversation's draft without
+sending it: a full-size PNG with visible marks and a `.annotations.json` file
+with the source path, pixel dimensions, visible `annotations` and the IDs of your
+marks (`userIds`). Add instructions such as “Move the pin labeled Header down
+and show the revised version.” The assistant can reuse the same IDs in a new
+`show_images` gallery. The previous gallery stays intact.
+
+Pi Roam limits each image input to 20 MiB and each text mention to 50 KiB.
+If either file is too large, the editor skips both uploads. Hide a layer or
+remove long strokes to reduce the JSON, or download the PNG. Other attachments
+in the draft also count toward Pi Roam's overall message limits.
 
 ### Annotations from the assistant
 
 Each `show_images` entry can include `annotations`. Coordinates and dimensions
-are fractions from 0 to 1, measured from the top left. Rectangles, arrows
-and pins accept an optional `label` of up to 120 characters.
+are fractions from 0 to 1, measured from the top left. Rectangles, ellipses,
+arrows and pins accept an optional `label` of up to 120 characters. Text requires
+a label. Highlighters take the same points as pens. Each mark can include a
+unique `id` (up to 64 characters), a `weight` multiplier from 0.5 to 3 and a
+`color`: red, orange, yellow, green, blue, violet, white or black.
 
 ```json
 {
   "images": [{
     "path": "dashboard.png",
     "annotations": [
-      { "type": "rectangle", "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.15, "label": "Check alignment" },
+      { "type": "rectangle", "id": "header", "color": "blue", "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.15, "label": "Check alignment" },
       { "type": "arrow", "x": 0.2, "y": 0.8, "toX": 0.5, "toY": 0.6 },
       { "type": "pin", "x": 0.6, "y": 0.5, "label": "Move this" },
       { "type": "pen", "points": [{ "x": 0.1, "y": 0.1 }, { "x": 0.3, "y": 0.1 }] }

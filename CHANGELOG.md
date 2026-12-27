@@ -4,9 +4,12 @@
 
 - Show one ordered inline gallery per `show_images` call, with optional
   captions and a position indicator in the full-screen viewer.
-- Annotate images with pen strokes, arrows, rectangles and numbered comments.
-  Download a flattened PNG or attach it to the message draft without changing
-  the original. `show_images` can also supply annotations.
+- Draw, style and edit individual marks and comments with keyboard shortcuts.
+  Toggle assistant and personal layers independently. Reviews persist in the
+  same browser across reloads and conversation changes.
+- Copy or download the full image or a rectangular selection as a PNG without
+  changing the original. Attach visible marks as a PNG and structured JSON
+  to a draft for follow-up reviews with `show_images`.
 
 ## [0.1.0]
 

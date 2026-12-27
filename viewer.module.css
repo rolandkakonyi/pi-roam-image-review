@@ -42,7 +42,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	gap: 0.25rem;
+	gap: 0.5rem;
 	width: max-content;
 	max-width: calc(100% - 1rem);
 	padding: 0.375rem;
@@ -53,7 +53,8 @@
 	font: 500 0.875rem/1.3 system-ui;
 }
 
-.bar button {
+.bar button,
+.layers button {
 	display: grid;
 	place-items: center;
 	border: none;
@@ -70,7 +71,9 @@
 	cursor: default;
 }
 
-.bar button:enabled:hover {
+.bar button:enabled:hover,
+.layers button:hover,
+.adjust label:hover {
 	background: #ffffff20;
 }
 
@@ -95,13 +98,6 @@
 	height: 1.25rem;
 }
 
-.divider {
-	width: 1px;
-	height: 1.5rem;
-	background: #ffffff25;
-	margin-inline: 0.125rem;
-}
-
 .bar input {
 	min-width: 0;
 	width: 20rem;
@@ -121,30 +117,182 @@
 	padding: 0.625rem 1rem;
 }
 
-@media (max-width: 34rem) {
-	.bar {
+.warning,
+.layers {
+	position: absolute;
+	left: 50%;
+	transform: translateX(-50%);
+	top: max(0.9rem, env(safe-area-inset-top));
+	background: #242426ee;
+	border: 1px solid #ffffff24;
+	border-radius: 0.875rem;
+	padding: 0.15rem;
+	color: white;
+	font: 500 0.8125rem/1.3 system-ui;
+}
+
+.warning {
+	top: 6rem;
+	padding: 0.5rem;
+	background: #4a1626;
+}
+
+.layers,
+.tools,
+.adjust,
+.exports,
+.layers button,
+.bar .clearCrop,
+.adjust label {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.125rem;
+}
+
+.layers button,
+.bar .clearCrop {
+	width: auto;
+	height: 2rem;
+	gap: 0.375rem;
+	padding-inline: 0.625rem;
+}
+
+.layers button[aria-pressed="false"] {
+	color: #aaa;
+}
+
+.layers svg {
+	width: 1rem;
+	height: 1rem;
+}
+
+.adjust {
+	padding-inline: 0.5rem;
+	border-inline: 1px solid #ffffff25;
+}
+
+.adjust label {
+	position: relative;
+	width: 2.5rem;
+	height: 2.5rem;
+	border-radius: 0.5rem;
+}
+
+.adjust label:focus-within {
+	outline: 2px solid currentColor;
+}
+
+.swatch::before {
+	content: "";
+	background: currentColor;
+	width: 1.125rem;
+	height: 1.125rem;
+	border-radius: 50%;
+	box-shadow: 0 0 0 2px #fff9;
+}
+
+.weight span {
+	width: 1.25rem;
+	border-radius: 1rem;
+	background: currentColor;
+}
+
+.adjust select {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.overlay[data-editing="select"] {
+	cursor: default;
+}
+
+.frame {
+	position: absolute;
+	pointer-events: none;
+	outline: 1px solid white;
+	box-shadow: 0 0 0 2px #2464d9;
+}
+
+.frame[data-selection="area"] {
+	outline-style: dashed;
+	box-shadow: 0 0 0 100vmax #0008;
+}
+
+.frame span {
+	position: absolute;
+	width: 10px;
+	height: 10px;
+	transform: translate(-50%, -50%);
+	border-radius: 50%;
+	border: 2px solid white;
+	background: #2464d9;
+	box-shadow: 0 1px 3px #0009;
+}
+
+.frame span[data-corner$="e"] { left: 100%; }
+.frame span[data-corner^="s"] { top: 100%; }
+
+@media (max-width: 59rem) {
+	.bar[role="group"] {
 		flex-wrap: wrap;
-		gap: 0;
+		gap: 0.25rem;
+		max-width: min(33rem, 100% - 1rem);
 	}
 
-	.bar input {
-		flex: 1;
-	}
-
-	.divider {
-		display: none;
-	}
-
-	.bar button {
-		width: min(2.5rem, (100vw - 2rem) / 8);
-	}
-
-	.bar[role="group"] button.primary {
+	.tools {
 		width: 100%;
-		margin-top: 0.25rem;
+	}
+
+	.adjust {
+		border: 0;
+		padding: 0;
 	}
 
 	.editing {
 		bottom: calc(6.5rem + max(1rem, env(safe-area-inset-bottom)));
 	}
+}
+
+@media (max-width: 34rem) {
+	.bar[role="group"] {
+		width: calc(100% - 1rem);
+	}
+
+	.tools button {
+		width: min(2.5rem, (100vw - 3rem) / 9);
+	}
+
+	.exports {
+		width: 100%;
+	}
+
+	.bar input { flex: 1; }
+
+	.layers {
+		top: max(3.125rem, env(safe-area-inset-top));
+	}
+
+	.editing {
+		bottom: calc(9rem + max(1rem, env(safe-area-inset-bottom)));
+	}
+}
+
+.frame small {
+	position: absolute;
+	bottom: calc(100% + 6px);
+	left: 0;
+	background: #174eae;
+	color: white;
+	font: 500 0.75rem/1.5 ui-monospace, monospace;
+	border-radius: 0.25rem;
+	padding-inline: 0.35rem;
+	max-width: 12rem;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }

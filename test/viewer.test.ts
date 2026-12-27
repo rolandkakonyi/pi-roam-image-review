@@ -28,7 +28,7 @@ async function openTranscript(t: TestContext, answer: (folder: string) => string
 	t.after(() => rm(folder, { recursive: true, force: true }));
 	const plugin = join(folder, "plugin");
 	for (const file of [
-		"plugin.json", "plugin.ts", "worker.ts", "web.tsx", "images.ts", "viewer.tsx", "annotations.ts", "viewer.module.css",
+		"plugin.json", "plugin.ts", "worker.ts", "web.tsx", "images.ts", "viewer.tsx", "annotations.ts", "review.ts", "layer.tsx", "export.tsx", "viewer.module.css",
 	]) await cp(file, join(plugin, file));
 
 	const page = await openPage({ plugins: [plugin, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
@@ -290,23 +290,28 @@ it("edits one image and sends the flattened PNG through its conversation's draft
 	});
 	await click("Download annotated PNG");
 	await click("Attach to message");
-	await browser.wait(`!document.querySelector('${viewer}') && document.querySelector('[data-message] [data-chip-kind="mention"]')`);
+	await browser.wait(`!document.querySelector('${viewer}') && document.querySelectorAll('[data-message] [data-chip-kind="mention"]').length === 2`);
 	assert.match(await browser.text("[data-message]"), /Check this.*before-annotated.png/s);
 	await browser.click("[data-message]");
 	await browser.enter();
 	await browser.wait(`document.querySelectorAll('[data-transcript-quote]').length === 2`);
 
 	const client = await page.server.client(page.as, context);
-	const path = await client.root(async (ctx) => {
+	const [path, metadata] = await client.root(async (ctx) => {
 		const feed = await ctx.get(AgentConversation, { session: sessionOf(session), conversation: ROOT_MAIN });
 		assert.ok(feed.entries);
 		const entries = await feed.entries({ limit: 10 }, ctx);
 		const mentions = entries.items.flatMap((entry) => inputMentions(entry as { kind: string }));
-		assert.equal(mentions.length, 1);
-		assert.equal(mentions[0].outcome, "expanded");
-		return (mentions[0].subject as { path: string }).path;
+		assert.deepEqual(mentions.map((m) => m.label), ["before-annotated.png", "before.annotations.json"]);
+		assert.deepEqual(mentions.map((m) => m.outcome), ["expanded", "expanded"]);
+		return mentions.map((m) => (m.subject as { path: string }).path);
 	}, context);
 	assert.deepEqual(await readFile(join(folder, "before.png")), source);
+	const data = JSON.parse(await readFile(metadata, "utf8"));
+	assert.equal(data.path, "before.png");
+	assert.deepEqual(data.annotations.map((m: { type: string }) => m.type), ["rectangle", "arrow", "pin"]);
+	assert.equal(data.annotations[2].label, "Move this");
+	assert.deepEqual(data.userIds, [data.annotations[1].id, data.annotations[2].id]);
 	const png = await readFile(path, "base64");
 	assert.equal(await readFile(join(folder, "before-annotated.png"), "base64"), png);
 	const pixels = await browser.evaluate(`(async () => {
@@ -340,6 +345,9 @@ it("draws with touch on Markdown images without swiping the viewer away", async 
 	await browser.wait(`document.querySelector('${viewer} [aria-description*="rectangle"]')`);
 	await browser.escape();
 	await browser.wait(`!document.querySelector('${viewer}')`);
+	await browser.evaluate(`history.pushState(null, '', '/'); dispatchEvent(new PopStateEvent('popstate'))`);
+	await browser.wait(`!document.querySelector("${grid}")`);
+	await browser.evaluate("history.back()");
 	await browser.click(`${grid} button`);
 	await browser.settled(viewer);
 	const strokes = await browser.evaluate(`(() => {
@@ -348,4 +356,171 @@ it("draws with touch on Markdown images without swiping the viewer away", async 
 		return [ink(320, 80), ink(320, 160), ink(128, 240), ink(320, 240)];
 	})()`);
 	assert.deepEqual(strokes, [true, true, true, false]);
+});
+
+function editor(browser: Browser) {
+	const viewer = "[data-inline-viewer]";
+	const canvas = `${viewer} canvas[data-editing]`;
+	const click = (name: string) => browser.click(`${viewer} [aria-label="${name}"]`);
+	const key = (key: string, modifiers = 0) => browser.call("Input.dispatchKeyEvent", { type: "keyDown", key, modifiers });
+	async function open(selector = "[data-inline-images] button") {
+		await browser.click(selector);
+		await browser.settled(viewer);
+		await click("Annotate");
+		await browser.wait(`document.querySelector('${canvas}')`);
+		return browser.box(canvas);
+	}
+	async function choose(name: string, value: string) {
+		await browser.evaluate(`{
+			const field = document.querySelector('${viewer} select[aria-label="${name}"]');
+			field.value = '${value}';
+			field.dispatchEvent(new Event('change', { bubbles: true }));
+		}`);
+	}
+	return { viewer, canvas, open, click, key, choose };
+}
+
+it("edits one mark, preserves layers across reload and never exports hidden annotations", async (t) => {
+	const { folder, ask, browser } = await openTranscript(t, () => [
+		callAnswer("show_images", { images: [{ path: "edit.png", annotations: [
+			{ type: "ellipse", id: "header", x: 0.4, y: 0.4, width: 0.2, height: 0.2, label: "Heading" },
+		] }] }),
+		"Try changing the heading.",
+	]);
+	await writeFile(join(folder, "edit.png"), await blankImage(browser));
+	await ask();
+	const { viewer, canvas, click, key, open, choose } = editor(browser);
+	const { x, y } = await open();
+	const frame = `${viewer} [data-selection="mark"]`;
+	await key("v");
+	await browser.drag(canvas, x + 160, y + 100);
+	await browser.wait(`document.querySelector('${frame}')`);
+	await browser.drag(`${frame} [data-corner="se"]`, x + 288, y + 180);
+	assert.equal(await browser.text(`${frame} small`), "header");
+	const resized = await browser.box(frame);
+	assert.ok(Math.abs(resized.x - x - 96) < 2 && Math.abs(resized.width - 192) < 2);
+	assert.ok(Math.abs(resized.y - y - 60) < 2 && Math.abs(resized.height - 120) < 2);
+	await choose("Color", "blue");
+	await choose("Stroke width", "2");
+	await key("Delete");
+	await browser.wait(`!document.querySelector('${frame}') && document.querySelector('[aria-label="Attach to message"]').disabled`);
+	await key("z", 2);
+	await browser.wait(`!document.querySelector('[aria-label="Attach to message"]').disabled`);
+	await key("z", 10);
+	await browser.wait(`document.querySelector('[aria-label="Attach to message"]').disabled`);
+	await key("z", 2);
+	await click("Pin");
+	await browser.click(canvas);
+	await browser.type('[aria-label="Pin comment"]', "First");
+	await browser.enter();
+	await click("Select");
+	await browser.click(canvas);
+	await click("Edit label");
+	await browser.evaluate(`document.querySelector('[aria-label="Pin comment"]').select()`);
+	await browser.call("Input.insertText", { text: "Revised" });
+	await browser.enter();
+	await click("My annotations");
+	await browser.reload();
+	await open();
+	const description = `document.querySelector('${viewer} [role="group"][aria-label="edit.png"]').getAttribute('aria-description')`;
+	assert.equal(await browser.evaluate(description), "ellipse: Heading");
+	await click("My annotations");
+	assert.equal(await browser.evaluate(description), "ellipse: Heading. pin: Revised");
+	await click("Agent annotations");
+	assert.equal(await browser.evaluate(description), "pin: Revised");
+	await click("Finish annotating");
+	await click("Agent annotations");
+	await click("My annotations");
+	await click("Annotate");
+	await browser.call("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: folder, browserContextId: browser.context });
+	await click("Download annotated PNG");
+	const png = await t.waitFor(() => readFile(join(folder, "edit-annotated.png"), "base64"));
+	assert.deepEqual(await sample(browser, png, [[287, 120], [320, 200]]), [[640, 400], [68, 154, 255], [255, 255, 255]]);
+});
+
+async function sample(browser: Browser, png: string, points: number[][]) {
+	return browser.evaluate(`(async () => {
+		const bytes = Uint8Array.from(atob('${png}'), ch => ch.charCodeAt(0));
+		const image = await createImageBitmap(new Blob([bytes], {type:'image/png'}));
+		const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d');
+		ctx.drawImage(image, 0, 0);
+		return [[image.width, image.height], ...${JSON.stringify(points)}.map(([x,y]) => [...ctx.getImageData(x,y,1,1).data].slice(0,3))];
+	})()`);
+}
+
+it("copies and downloads the same cropped pixels without selection handles", async (t) => {
+	const { folder, ask, browser } = await openTranscript(t, () => "![Review](region.png)");
+	await writeFile(join(folder, "region.png"), await blankImage(browser));
+	await ask();
+	const { canvas, click, key, open } = editor(browser);
+	const { x, y } = await open();
+	await browser.call("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: folder, browserContextId: browser.context });
+	// Capture the real ClipboardItem without writing to the machine's clipboard.
+	await browser.evaluate(`Object.defineProperty(navigator, 'clipboard', { value: {
+		async write([item]) {
+			const file = await item.getType('image/png');
+			window.copied = btoa(String.fromCharCode(...new Uint8Array(await file.arrayBuffer())));
+		}
+	} })`);
+	await key("t");
+	await browser.click(canvas);
+	await browser.type('[aria-label="Annotation text"]', "Hello");
+	await browser.enter();
+	await click("Highlighter");
+	await browser.drag(canvas, x + 480, y + 300);
+	await click("Copy annotated PNG");
+	await browser.wait("window.copied");
+	const full = await browser.evaluate<string>("window.copied");
+	const [size, text, highlighter] = await sample(browser, full, [[322, 202], [400, 250]]) as number[][];
+	assert.deepEqual(size, [640, 400]);
+	assert.ok(text[1] < 100);
+	assert.ok(highlighter[0] === 255 && highlighter[1] > 220 && highlighter[2] > 100 && highlighter[2] < 200);
+	await click("Select area");
+	await browser.drag(canvas, x + 480, y + 300);
+	await browser.drag('[data-selection="area"] [data-corner="se"]', x + 512, y + 320);
+	await click("Copy selection");
+	await browser.wait(`window.copied !== '${full}'`);
+	await click("Download selection");
+	const png = await t.waitFor(() => readFile(join(folder, "region-selection.png"), "base64"));
+	assert.equal(await browser.evaluate("window.copied"), png);
+	assert.deepEqual(await sample(browser, png, [[2, 2], [80, 50], [191, 119]]), [[192, 120], text, highlighter, [255, 255, 255]]);
+});
+
+it("selects enclosed pins on a later image and prevents truncated feedback", async (t) => {
+	const { folder, ask, browser } = await openTranscript(t, () => [
+		callAnswer("show_images", { images: [{ path: "test.png" }, { path: "test.png", alt: "Marked", annotations: [
+			{ type: "pin", id: "center", x: 0.5, y: 0.5, weight: 1.3 },
+			{ type: "rectangle", x: 0.2, y: 0.2, width: 0.6, height: 0.6 },
+		] }] }),
+		"Compare the two views.",
+	]);
+	await writeFile(join(folder, "test.png"), await blankImage(browser));
+	await ask();
+	const { viewer, canvas, click, open } = editor(browser);
+	await open("[data-inline-images] button:nth-child(2)");
+	await click("Select");
+	await browser.click(canvas);
+	assert.equal(await browser.text(`${viewer} [data-selection] small`), "center");
+	assert.equal(await browser.evaluate(`document.querySelector('${viewer} [aria-label="Stroke width"]').value`), "1.3");
+	// The scripted model limits its responses to 10,000 characters. Draw a long stroke in the viewer instead.
+	await click("Pen");
+	await browser.evaluate(`{
+		const canvas = document.querySelector('${canvas}');
+		const { left, top } = canvas.getBoundingClientRect();
+		canvas.setPointerCapture = () => {};
+		canvas.hasPointerCapture = () => true;
+		for (let i = 0; i <= 2500; i++) {
+			canvas.dispatchEvent(new PointerEvent(i === 0 ? 'pointerdown' : i === 2500 ? 'pointerup' : 'pointermove', {
+				bubbles: true, isPrimary: true, pointerId: 1, clientX: left + i / 4, clientY: top + 35,
+			}));
+		}
+	}`);
+	await browser.wait(`document.querySelector('${viewer} [aria-description*="pen"]')`);
+	await click("Attach to message");
+	await browser.wait(`document.querySelector('${viewer} [role="alert"]')`);
+	assert.match(await browser.text(`${viewer} [role="alert"]`), /50 KiB/);
+	assert.equal(await browser.evaluate(`document.querySelectorAll('[data-message] [data-chip-kind="mention"]').length`), 0);
+	await click("My annotations");
+	await click("Attach to message");
+	await browser.wait(`document.querySelectorAll('[data-message] [data-chip-kind="mention"]').length === 2`);
 });
