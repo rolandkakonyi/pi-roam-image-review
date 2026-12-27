@@ -10,8 +10,9 @@ paths, conversation text, download URLs, credentials and personal information.
 
 ## Image previews and file access
 
-Assistant replies can trigger previews without a click. Treat paths in replies
-as untrusted input. The plugin must use the viewer's Pi Roam file permissions
-on the selected machine and fetch only single-use download URLs issued by
-Pi Roam. It must not fetch external URLs from a reply. Report unexpected
-network requests or previews that expose files outside those permissions.
+Assistant replies and `show_images` calls can trigger previews without a click.
+Treat paths in both as untrusted input. The plugin must use the viewer's Pi Roam
+file permissions on the selected machine and fetch only single-use download URLs
+issued by Pi Roam. It must not fetch external URLs from a reply or tool call.
+Report unexpected network requests or previews that expose files outside those
+permissions.
