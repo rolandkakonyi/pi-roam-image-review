@@ -8,6 +8,7 @@ import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	callAnswer,
 	DESKTOP,
 	openPage,
 	owner,
@@ -19,11 +20,11 @@ import {
 const pixel = Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64");
 const grid = "[data-transcript-answer] [data-inline-images]";
 
-async function openTranscript(t: TestContext, answer: (folder: string) => string) {
+async function openTranscript(t: TestContext, answer: (folder: string) => string | string[]) {
 	const folder = await mkdtemp(join(tmpdir(), "inline-image-"));
 	t.after(() => rm(folder, { recursive: true, force: true }));
 	const plugin = join(folder, "plugin");
-	for (const file of ["plugin.json", "plugin.ts", "web.tsx", "images.ts"])
+	for (const file of ["plugin.json", "plugin.ts", "worker.ts", "web.tsx", "images.ts"])
 		await cp(file, join(plugin, file));
 
 	const page = await openPage({ plugins: [plugin, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
@@ -33,10 +34,11 @@ async function openTranscript(t: TestContext, answer: (folder: string) => string
 		const device = await ctx.get(OneThing, { kind: ThisDevice.name });
 		return until(device.thing, (id) => id !== "", ctx);
 	}, context);
+	const script = answer(folder);
 	const provider = await testModelProvider(page.server, {
 		workspace: store.pi,
 		by: page.as,
-		script: [answer(folder)],
+		script: typeof script === "string" ? [script] : script,
 	}, context);
 	const session = await store.makeWorkspace({
 		kind: SessionWorkspace.name,
@@ -66,6 +68,7 @@ it("opens local pictures in a dialog without leaving the transcript", async (t) 
 	await browser.wait(`document.querySelectorAll("${grid} img").length === 2`);
 	assert.deepEqual(await browser.evaluate(`Array.from(document.querySelectorAll("${grid} img"), im => im.alt)`), ["First", "two.gif"]);
 	const address = await browser.evaluate("location.href");
+	await browser.wait(`document.querySelector('${grid} button')`);
 	await browser.click(`${grid} button`);
 	await browser.settled(viewer);
 	await browser.wait(`document.querySelector('${viewer} img[alt="First"]')`);
@@ -76,6 +79,61 @@ it("opens local pictures in a dialog without leaving the transcript", async (t) 
 	assert.equal(await browser.evaluate("location.href"), address);
 	await browser.reload();
 	await browser.wait(`document.querySelectorAll("${grid} img").length === 2`);
+});
+
+it("browses each show_images call as a separate inline gallery, including Code Mode calls", async (t) => {
+	// Code Mode cuts long arguments, so the gallery needs the recorded subject even after reload.
+	const solo = "x".repeat(200) + ".gif";
+	const nested = { images: [{ path: solo, alt: "A separate gallery" }] };
+	const { folder, browser, ask } = await openTranscript(t, (dir) => [
+		callAnswer("show_images", { images: [
+			{ path: "one image.gif", alt: "First" },
+			{ path: "gone.gif" },
+			{ path: "https://example.com/image.gif" },
+			{ path: join(dir, "two.gif"), alt: "Second" },
+			{ path: "three.gif" },
+		] }),
+		callAnswer("codemode", { code: `await tools.show_images(${JSON.stringify(nested)})` }),
+		"Here are the pictures.",
+	]);
+	for (const name of ["one image.gif", "two.gif", "three.gif", solo]) await writeFile(join(folder, name), pixel);
+	await ask();
+	const galleries = "[data-transcript-results] [data-inline-images]";
+	const viewer = "[data-inline-viewer]";
+	async function checkGalleries() {
+		await browser.wait(`document.querySelectorAll('${galleries} button').length === 4`);
+		const names = await browser.evaluate(`Array.from(document.querySelectorAll('${galleries}'),
+			grid => Array.from(grid.querySelectorAll('img'), im => im.alt))`);
+		assert.deepEqual(names, [["First", "Second", "three.gif"], ["A separate gallery"]]);
+		assert.equal(await browser.evaluate(`document.querySelectorAll('${grid}').length`), 0);
+	}
+	await checkGalleries();
+	await browser.click(`${galleries} button:nth-child(2)`);
+	await browser.settled(viewer);
+	async function current(alt: string, count?: string) {
+		await browser.wait(`document.querySelector('${viewer}[aria-label="${alt}"]')`);
+		if (count) assert.ok((await browser.text(viewer)).includes(count));
+	}
+	await current("Second", "2 / 3");
+	await browser.click(`${viewer} [aria-label="Previous image"]`);
+	await current("First", "1 / 3");
+	await browser.click(`${viewer} [aria-label="Next image"]`);
+	await current("Second", "2 / 3");
+	for (const [key, alt, count] of [["ArrowRight", "three.gif", "3 / 3"], ["ArrowLeft", "Second", "2 / 3"]]) {
+		await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key, code: key });
+		await current(alt, count);
+	}
+	await browser.escape();
+	await browser.wait(`!document.querySelector('${viewer}')`);
+	await browser.reload();
+	await checkGalleries();
+	await browser.click(`${galleries} button:only-child`);
+	await browser.settled(viewer);
+	await current("A separate gallery");
+	assert.equal(await browser.text(viewer), "A separate gallery");
+	for (const label of ["Previous image", "Next image"]) {
+		assert.equal(await browser.evaluate(`document.querySelectorAll('${viewer} [aria-label="${label}"]').length`), 0);
+	}
 });
 
 it("downloads files at the 25 MiB limit once and skips larger files", async (t) => {
@@ -136,6 +194,7 @@ it("preserves order and releases broken, displayed and late images on cancellati
 	const names = `Array.from(document.querySelectorAll("${grid} img"), im => im.alt)`;
 	await browser.wait(`revoked.length === 1 && ${names}.length === 1`);
 	assert.deepEqual(await browser.evaluate(names), ["second.gif"]);
+	assert.equal(await browser.evaluate(`document.querySelectorAll('${grid} button').length`), 0);
 	await browser.evaluate("first.resolve()");
 	await browser.wait(`${names}.length === 2`);
 	assert.deepEqual(await browser.evaluate(names), ["first.gif", "second.gif"]);

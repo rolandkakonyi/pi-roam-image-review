@@ -3,6 +3,6 @@
 	"name": "rolandk.pictures",
 	"version": "0.1.0",
 	"title": "Inline images",
-	"description": "Show local images below assistant replies and open them in a full-screen viewer.",
-	"requires": ["pi.transcript", "pi.files", "pi.sessions", "pi.environments"]
+	"description": "Show local images in tool calls and assistant replies and open them in a full-screen viewer.",
+	"requires": ["pi.harness", "pi.transcript", "pi.files", "pi.sessions", "pi.environments"]
 }

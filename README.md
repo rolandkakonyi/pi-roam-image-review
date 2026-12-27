@@ -1,10 +1,10 @@
 # Inline images
 
-Preview local images directly in Pi Roam conversations. A gallery appears
-below each finished assistant reply, above Copy and Quote. Click a thumbnail
-to open the full-screen viewer without opening a side pane.
+Preview local images in a Pi Roam conversation. Each `show_images` call
+creates its own gallery right in the transcript. Click any thumbnail to
+open the full-screen viewer without opening a side pane.
 
-![Pi Roam reply with sunset and moonlight thumbnails below the file links](screenshots/inline.png)
+![One inline gallery with three views of an alpine lake](screenshots/inline.png)
 
 ## Install
 
@@ -21,18 +21,36 @@ another plugin.
 
 ## Use
 
-Ask the assistant to save the images and include their paths in its final
-reply. Both Markdown images and backticked paths work:
+Ask the assistant to “show all three screenshots in one gallery.” It can
+call `show_images` once with an ordered list of local files:
+
+```json
+{
+  "images": [
+    { "path": "dawn.png", "alt": "Alpine lake at dawn" },
+    { "path": "dusk.png", "alt": "Alpine lake at dusk" },
+    { "path": "night.png", "alt": "Alpine lake at night" }
+  ]
+}
+```
+
+`alt` is optional and appears as a caption. For requests over 1,024 JSON
+characters, call the tool directly: Code Mode can't retain a nested gallery
+that large. The tool requests previews; each reader's browser loads the files.
+
+The assistant doesn't need to repeat the paths. Markdown images and backticked
+paths in a finished reply still create a separate gallery above Copy and Quote:
 
 ```markdown
 ![Sunset](sunset.png)
 `moonlight.png`
 ```
 
-Click a thumbnail, then use the arrow keys to browse, zoom with the mouse
-or trackpad, or download the original file. Press Escape to return to chat.
+Click a thumbnail, then use Previous and Next or the left and right arrow
+keys to browse that gallery. Zoom with the mouse or trackpad, or download
+the original file. When zoomed in, arrow keys pan. Press Escape to return to chat.
 
-![Sunset open in the full-screen viewer with navigation, download and close controls](screenshots/viewer.png)
+![The second of three images with its caption, navigation and download controls](screenshots/viewer.png)
 
 ## Which images appear?
 
@@ -41,7 +59,7 @@ or trackpad, or download the original file. Press Escape to return to chat.
   The plugin automatically reads matching files with **your** Pi Roam file
   permissions. It shows the current files, not snapshots of earlier versions.
 - Missing, inaccessible or undecodable files are skipped. External URLs are
-  not fetched. Images only present in tool output are not part of the gallery.
+  not fetched. The plugin doesn't scan other tools' output for paths.
 
 ## Development
 
