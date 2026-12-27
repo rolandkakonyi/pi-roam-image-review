@@ -16,3 +16,8 @@ file permissions on the selected machine and fetch only single-use download URLs
 issued by Pi Roam. It must not fetch external URLs from a reply or tool call.
 Report unexpected network requests or previews that expose files outside those
 permissions.
+
+Annotations are overlays, not redactions. Hide them to inspect the original
+before sharing. **Attach to message** uploads a copy of the full image with
+visible marks, not just the zoomed area, even if you never send the draft.
+A `show_images` call alone must not upload a file or edit a draft.

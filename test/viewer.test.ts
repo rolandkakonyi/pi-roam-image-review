@@ -1,17 +1,20 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it, type TestContext } from "node:test";
-import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, sessionOf, until } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
+import { inputMentions } from "@earendil-works/pi-roam/v1/harness";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
-import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
+	type Browser,
 	callAnswer,
 	DESKTOP,
 	openPage,
 	owner,
+	PHONE,
 	TEST_MODEL_PROVIDER,
 	testModelProvider,
 	thingsStore,
@@ -24,8 +27,9 @@ async function openTranscript(t: TestContext, answer: (folder: string) => string
 	const folder = await mkdtemp(join(tmpdir(), "inline-image-"));
 	t.after(() => rm(folder, { recursive: true, force: true }));
 	const plugin = join(folder, "plugin");
-	for (const file of ["plugin.json", "plugin.ts", "worker.ts", "web.tsx", "images.ts"])
-		await cp(file, join(plugin, file));
+	for (const file of [
+		"plugin.json", "plugin.ts", "worker.ts", "web.tsx", "images.ts", "viewer.tsx", "annotations.ts", "viewer.module.css",
+	]) await cp(file, join(plugin, file));
 
 	const page = await openPage({ plugins: [plugin, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
 	t.after(() => page.close(context));
@@ -54,7 +58,7 @@ async function openTranscript(t: TestContext, answer: (folder: string) => string
 		await browser.enter();
 		await browser.wait('document.querySelector("[data-transcript-quote]")');
 	}
-	return { folder, browser, ask, origin: page.origin };
+	return { page, session, folder, browser, ask, origin: page.origin };
 }
 
 it("opens local pictures in a dialog without leaving the transcript", async (t) => {
@@ -217,4 +221,131 @@ it("preserves order and releases broken, displayed and late images on cancellati
 	assert.deepEqual(await browser.evaluate("revoked.slice(1).sort()"), displayed.sort());
 	await browser.evaluate("late.decode.resolve()");
 	await browser.wait("revoked.includes(late.src)");
+});
+
+async function blankImage(browser: Browser) {
+	return Buffer.from(await browser.evaluate<string>(`(() => {
+		const canvas = document.createElement('canvas');
+		canvas.width = 640;
+		canvas.height = 400;
+		const ctx = canvas.getContext('2d');
+		ctx.fillStyle = 'white';
+		ctx.fillRect(0, 0, 640, 400);
+		return canvas.toDataURL().split(',')[1];
+	})()`), "base64");
+}
+
+it("edits one image and sends the flattened PNG through its conversation's draft", async (t) => {
+	const { page, session, folder, browser, ask } = await openTranscript(t, () => [
+		callAnswer("show_images", { images: [
+			{ path: "before.png", annotations: [{ type: "rectangle", x: 0.1, y: 0.2, width: 0.3, height: 0.2, label: "Before" }] },
+			{ path: "./before.png", alt: "Unmarked" },
+		] }),
+		"Compare the two views.",
+		"Got it.",
+	]);
+	const source = await blankImage(browser);
+	await writeFile(join(folder, "before.png"), source);
+	await ask();
+	await browser.type("[data-message]", "Check this");
+	const viewer = "[data-inline-viewer]";
+	const canvas = `${viewer} canvas[data-editing]`;
+	const click = (name: string) => browser.click(`${viewer} [aria-label="${name}"]`);
+	await browser.click("[data-inline-images] button:first-child");
+	await browser.settled(viewer);
+	await click("Hide annotations");
+	assert.equal(await browser.evaluate(`document.querySelectorAll('${viewer} canvas').length`), 0);
+	await click("Show annotations");
+	await click("Annotate");
+	await click("Clear annotations");
+	await browser.wait(`document.querySelector('[aria-label="Attach to message"]').disabled`);
+	await click("Undo");
+	await click("Redo");
+	await browser.wait(`document.querySelector('[aria-label="Attach to message"]').disabled`);
+	await click("Undo");
+	await click("Arrow");
+	await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "+", code: "Equal" });
+	await browser.wait(`document.querySelector('${canvas}').getBoundingClientRect().width > 900`);
+	await browser.settled(viewer);
+	const box = await browser.box(canvas);
+	await browser.drag(canvas, box.x + box.width * 0.8, box.y + box.height * 0.8);
+	await click("Pin");
+	await browser.click(canvas);
+	await browser.type('[aria-label="Pin comment"]', "Discard this");
+	await browser.escape();
+	await browser.wait(`document.querySelector('${viewer} [aria-label="Annotation tools"]')`);
+	await browser.click(canvas);
+	await browser.type('[aria-label="Pin comment"]', "Move this");
+	await browser.enter();
+	await browser.wait(`document.querySelector('${viewer} [aria-description*="Move this"]')`);
+	await click("Finish annotating");
+	await click("Next image");
+	await browser.wait(`document.querySelector('${viewer}[aria-label="Unmarked"]')`);
+	await click("Annotate");
+	assert.ok(await browser.evaluate(`document.querySelector('[aria-label="Attach to message"]').disabled`));
+	await click("Previous image");
+	await click("Annotate");
+	await browser.call("Browser.setDownloadBehavior", {
+		behavior: "allow", downloadPath: folder, browserContextId: browser.context,
+	});
+	await click("Download annotated PNG");
+	await click("Attach to message");
+	await browser.wait(`!document.querySelector('${viewer}') && document.querySelector('[data-message] [data-chip-kind="mention"]')`);
+	assert.match(await browser.text("[data-message]"), /Check this.*before-annotated.png/s);
+	await browser.click("[data-message]");
+	await browser.enter();
+	await browser.wait(`document.querySelectorAll('[data-transcript-quote]').length === 2`);
+
+	const client = await page.server.client(page.as, context);
+	const path = await client.root(async (ctx) => {
+		const feed = await ctx.get(AgentConversation, { session: sessionOf(session), conversation: ROOT_MAIN });
+		assert.ok(feed.entries);
+		const entries = await feed.entries({ limit: 10 }, ctx);
+		const mentions = entries.items.flatMap((entry) => inputMentions(entry as { kind: string }));
+		assert.equal(mentions.length, 1);
+		assert.equal(mentions[0].outcome, "expanded");
+		return (mentions[0].subject as { path: string }).path;
+	}, context);
+	assert.deepEqual(await readFile(join(folder, "before.png")), source);
+	const png = await readFile(path, "base64");
+	assert.equal(await readFile(join(folder, "before-annotated.png"), "base64"), png);
+	const pixels = await browser.evaluate(`(async () => {
+		const bytes = Uint8Array.from(atob('${png}'), ch => ch.charCodeAt(0));
+		const image = await createImageBitmap(new Blob([bytes], {type:'image/png'}));
+		const ctx = new OffscreenCanvas(image.width, image.height).getContext('2d');
+		ctx.drawImage(image, 0, 0);
+		const marked = (x, y) => ctx.getImageData(x, y, 1, 1).data[1] < 160;
+		return {
+			size: [image.width, image.height], rectangle: marked(64, 100), arrow: marked(416, 260),
+			pin: marked(314, 200), label: marked(313, 170), margin: marked(10, 10),
+		};
+	})()`);
+	assert.deepEqual(pixels, { size: [640, 400], rectangle: true, arrow: true, pin: true, label: true, margin: false });
+});
+
+it("draws with touch on Markdown images without swiping the viewer away", async (t) => {
+	const { folder, browser, ask } = await openTranscript(t, () => "![Phone](phone.png)");
+	await writeFile(join(folder, "phone.png"), await blankImage(browser));
+	await ask();
+	await browser.size(PHONE);
+	await browser.click(`${grid} button`);
+	const viewer = "[data-inline-viewer]";
+	await browser.settled(viewer);
+	await browser.click(`${viewer} [aria-label="Annotate"]`);
+	const canvas = `${viewer} canvas[data-editing]`;
+	const { x, y, width, height } = await browser.box(canvas);
+	await browser.swipe(x + width * 0.1, y + height * 0.2, x + width * 0.9, y + height * 0.2);
+	await browser.click(`${viewer} [aria-label="Rectangle"]`);
+	await browser.swipe(x + width * 0.8, y + height * 0.9, x + width * 0.2, y + height * 0.4);
+	await browser.wait(`document.querySelector('${viewer} [aria-description*="rectangle"]')`);
+	await browser.escape();
+	await browser.wait(`!document.querySelector('${viewer}')`);
+	await browser.click(`${grid} button`);
+	await browser.settled(viewer);
+	const strokes = await browser.evaluate(`(() => {
+		const ctx = document.querySelector('${viewer} canvas').getContext('2d');
+		const ink = (x, y) => ctx.getImageData(x - 4, y - 4, 9, 9).data.some(value => value > 0);
+		return [ink(320, 80), ink(320, 160), ink(128, 240), ink(320, 240)];
+	})()`);
+	assert.deepEqual(strokes, [true, true, true, false]);
 });
