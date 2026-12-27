@@ -1,6 +1,7 @@
 import { marked } from "marked";
+import type { Annotation } from "./plugin.ts";
 
-export type Picture = { path: string; alt: string };
+export type Picture = { path: string; alt: string; annotations?: Annotation[] };
 
 const raster = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico)$/i;
 const nonlocal = /^(?:[a-z][\w+.-]*:|[/\\]{2})|[\x00-\x1f]/i;
