@@ -425,11 +425,16 @@ it("shares a session Canvas board between two image viewers and the agent", asyn
 	const ink = (x: number, y: number) => `document.querySelector('${first.canvas}').getContext('2d')
 		.getImageData(${x - 3}, ${y - 3}, 7, 7).data.some(value => value > 0)`;
 
-	await first.click("Rectangle");
 	await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x + 64, y: box.y + 40 });
-	await other.wait(`document.querySelector('${second.viewer} [data-board-cursor]')`);
+	const cursor = `document.querySelector('${second.viewer} [data-board-cursor]')`;
+	await other.wait(cursor);
+	await first.click("Finish annotating");
+	await other.wait(`!${cursor}`);
+	await first.click("Annotate");
+	await first.click("Rectangle");
 	await browser.drag(first.canvas, box.x + 480, box.y + 300);
 	await other.wait(`${description} === 'rectangle'`);
+	await browser.wait(`${description} === 'rectangle'`);
 	const frame = `${second.viewer} [data-selection="mark"]`;
 	await first.click("Select");
 	await browser.click(first.canvas);

@@ -25,9 +25,8 @@ marks, even if you never send the draft. To share only a region, use **Select
 area** and copy or download the selection instead. A `show_images` call alone
 must not upload a file, edit a draft or write to the clipboard.
 
-In a shared review, opening the viewer announces your presence and the image
-dimensions to the linked Canvas board. While annotating, cursor positions
-are shared and edits go directly to that board, even without sending a
-message. Check the board's audience before editing. Canvas access does not
-grant access to the underlying file. Hiding a layer does not hide it from
-other board readers.
+In a shared review, pointing at the image while editing shares your presence,
+cursor position and the image dimensions with the linked Canvas board. Edits
+go directly to that board, even without sending a message. Check the board's
+audience before editing. Canvas access does not grant access to the underlying
+file. Hiding a layer does not hide it from other board readers.

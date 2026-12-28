@@ -61,19 +61,22 @@ export function Cursors({ picture, pointer }: { picture: PictureItem; pointer: R
 	useEffect(() => {
 		if (!plain) return;
 		const viewport = { x: 0, y: 0, w: width, h: height };
-		let last: Point | null | undefined;
+		let last: Point | null = null;
 		function publish() {
 			const p = pointer.current;
 			if (last === p || !plain) return;
 			last = p;
-			const cursor = p && { x: p.x * width, y: p.y * height };
-			void overlap(ctx => plain.look({ viewport, cursor }, ctx));
+			// Canvas retains the last cursor on look(null). Leave when no longer pointing.
+			if (p) {
+				const cursor = { x: p.x * width, y: p.y * height };
+				void overlap(ctx => plain.look({ viewport, cursor }, ctx));
+			} else void overlap(ctx => plain.leave(ctx));
 		}
 		publish();
 		const timer = setInterval(publish, 250);
 		return () => {
 			clearInterval(timer);
-			void overlap(ctx => plain.leave(ctx));
+			if (last) void overlap(ctx => plain.leave(ctx));
 		};
 	}, [plain, overlap, width, height, pointer]);
 	return here.map(person => {
