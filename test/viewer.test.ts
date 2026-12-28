@@ -430,11 +430,18 @@ it("shares a session Canvas board between two image viewers and the agent", asyn
 	await other.wait(`document.querySelector('${second.viewer} [data-board-cursor]')`);
 	await browser.drag(first.canvas, box.x + 480, box.y + 300);
 	await other.wait(`${description} === 'rectangle'`);
-	await second.click("Select");
-	await other.drag(second.canvas, x + 128, y + 80);
-	await browser.wait(`${ink(128, 120)} && !${ink(320, 240)}`);
-	// The board may deliver the move to the first viewer before the second gets its updated handles.
 	const frame = `${second.viewer} [data-selection="mark"]`;
+	await first.click("Select");
+	await browser.click(first.canvas);
+	await second.click("Select");
+	await other.drag(second.canvas, x + 128, y + 80, async () => {
+		// A move must not undo someone else's resize while the pointer is down.
+		await browser.drag(`${frame} [data-corner="se"]`, box.x + 512, box.y + 328);
+		await browser.wait(ink(512, 240));
+	});
+	await browser.wait(`${ink(128, 120)} && !${ink(320, 240)}`);
+	assert.equal(await browser.evaluate(ink(320, 120)), true, "retained the new width after moving");
+	// The board may deliver the move to the first viewer before the second gets its updated handles.
 	await other.wait(`Math.abs(document.querySelector('${frame}').getBoundingClientRect().left - ${x + 128}) < 2`);
 	await other.drag(`${frame} [data-corner="se"]`, x + 384, y + 240);
 	await browser.wait(`${ink(384, 120)} && !${ink(288, 120)}`);
@@ -442,6 +449,7 @@ it("shares a session Canvas board between two image viewers and the agent", asyn
 	await second.click("Delete annotation");
 	await browser.wait(`${description} === '' && !${ink(384, 120)}`);
 
+	await first.click("Rectangle");
 	await browser.drag(first.canvas, box.x + 480, box.y + 300);
 	await other.wait(`${description} === 'rectangle' && ${ink(320, 240)}`);
 	await browser.escape();

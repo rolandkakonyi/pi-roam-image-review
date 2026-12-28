@@ -50,8 +50,8 @@ function useEditor(picture: PictureItem) {
 		select();
 		save(future[0]);
 	}
-	function replace(mark: Mark) {
-		if (shared) return shared.replace(mark);
+	function replace(mark: Mark, original: Mark) {
+		if (shared) return shared.replace(mark, original);
 		commit(marks.map((item) => item.id === mark.id ? mark : item));
 	}
 	function add(annotation: Annotation) {
@@ -70,7 +70,7 @@ function useEditor(picture: PictureItem) {
 		if (!draft) return;
 		if (value !== undefined) {
 			const mark = { ...draft, label: value };
-			if (selected) replace(mark);
+			if (selected) replace(mark, selected);
 			else commit([...marks, mark], { ...visibility, user: true });
 		}
 		select(selection);
@@ -85,8 +85,7 @@ function useEditor(picture: PictureItem) {
 		select();
 	}
 	function style(change: Ink) {
-		if (shared && selected) shared.replace({ ...selected, ...change }, change);
-		else if (selected) replace({ ...selected, ...change });
+		if (selected) replace({ ...selected, ...change }, selected);
 		else if (shared) setBoardInk({ ...ink, ...change });
 		else setLocalInk({ ...ink, ...change });
 	}

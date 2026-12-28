@@ -1,5 +1,5 @@
 import { uuidv7 } from "@earendil-works/pi-roam/v1";
-import { BoardKind, BoardViewer, STROKE_POINTS_MAX, type ItemId, type TabId } from "@earendil-works/pi-roam/v1/canvas";
+import { BoardKind, BoardViewer, STROKE_POINTS_MAX, type ItemChange, type ItemId, type TabId } from "@earendil-works/pi-roam/v1/canvas";
 import { useAction, useHeld, useThing } from "@earendil-works/pi-roam/v1/web";
 import { type RefObject, useEffect, useMemo, useState } from "react";
 import type { PictureItem, Point } from "./annotations.ts";
@@ -25,11 +25,18 @@ export function useShared(picture: PictureItem) {
 		const item = toBoard(mark, picture);
 		void action.overlap(ctx => draw.add({ items: [item] }, ctx));
 	}
-	function replace(mark: Mark, style?: Pick<Mark, "color" | "weight">) {
+	function replace(mark: Mark, original: Mark) {
 		if (!draw) return;
-		const item = mark.id as ItemId;
-		const patch = !style ? placement(mark, picture) : style.color ? { color: boardStyle(mark).color } : { stroke: boardStyle(mark).stroke };
-		void action.overlap(ctx => draw.change({ changes: [{ item, ...patch }] }, ctx));
+		// Compare with pointer-down, not the latest row: another viewer may have resized it during a move.
+		const before = placement(original, picture);
+		const after = placement(mark, picture);
+		const patch: ItemChange = { item: mark.id as ItemId };
+		for (const key of ["x", "y", "w", "h"] as const) {
+			if (Math.abs(after[key] - before[key]) > 1e-8) patch[key] = after[key];
+		}
+		if (mark.color !== original.color) patch.color = boardStyle(mark).color;
+		if (mark.weight !== original.weight) patch.stroke = boardStyle(mark).stroke;
+		void action.overlap(ctx => draw.change({ changes: [patch] }, ctx));
 	}
 	function erase(id: string) {
 		if (draw) void action.overlap(ctx => draw.erase({ items: [id as ItemId] }, ctx));

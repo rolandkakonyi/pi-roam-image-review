@@ -14,7 +14,7 @@ type Interaction = {
 	selection?: Selection;
 	select: (selection?: Selection) => void;
 	add: (mark: Annotation) => void;
-	replace: (mark: Mark) => void;
+	replace: (mark: Mark, original: Mark) => void;
 };
 
 type Gesture =
@@ -156,7 +156,7 @@ export function Layer({ picture, marks, thumbnail, cursors, editor, pending }: L
 			const delta = { x: point.x - start.x, y: point.y - start.y };
 			if (Math.hypot(delta.x * rect.width, delta.y * rect.height) < 2) return setPreview(undefined);
 			const next = corner ? resize(ctx, mark, corner, point, !!picture.board) : move(ctx, mark, delta);
-			if (done) editor.replace(next);
+			if (done) editor.replace(next, mark);
 			else setPreview({ mark: next });
 		}
 	}
