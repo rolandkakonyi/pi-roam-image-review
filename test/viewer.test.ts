@@ -399,7 +399,7 @@ it("shares a session Canvas board between two image viewers and the agent", asyn
 			await tools.pi__canvas__board__change({ board, items: [{ item, x: 96 }, { item: rectangle.id, x: 32 }] });` }),
 		"Moved both shapes.",
 	]);
-	await store.make({
+	const thing = await store.make({
 		kind: BoardKind.name, workspace: session, name: "Review", input: {},
 		by: { kind: "person", person: page.as.person },
 	}, context);
@@ -469,6 +469,15 @@ it("shares a session Canvas board between two image viewers and the agent", asyn
 	await browser.reload();
 	await first.open();
 	await browser.wait(revised);
+	assert.equal(await other.evaluate(description), "ellipse");
+
+	// Losing Draw while editing must leave the image readable without a writable private overlay.
+	await store.setRole({
+		workspace: session, thing, party: { kind: "person", person: reviewer.person }, role: "viewer",
+		source: { kind: "manual" }, by: { kind: "person", person: page.as.person },
+	}, context);
+	await other.wait(`document.querySelector('${second.viewer} [aria-label="Annotate"]')?.disabled`);
+	assert.equal(await other.evaluate(`document.querySelector('${second.canvas}') === null`), true);
 	assert.equal(await other.evaluate(description), "ellipse");
 	assert.deepEqual(browser.errors, []);
 	assert.deepEqual(other.errors, []);
