@@ -75,10 +75,12 @@ export function resize(ctx: CanvasRenderingContext2D, mark: Mark, corner: Corner
 	const fixed = { x: west ? b.x + b.width : b.x, y: north ? b.y + b.height : b.y };
 	const end = { x: clamp(point.x), y: clamp(point.y) };
 	if ("width" in mark) return { ...mark, ...box(fixed, end) };
-	// Canvas can change a stroke's box, but cannot mirror or rewrite its points.
+	// Canvas can only scale the box. A collapsed axis loses its direction for subsequent drags.
 	if (scaleOnly) {
-		if (!b.width || (end.x < fixed.x) !== west) end.x = fixed.x;
-		if (!b.height || (end.y < fixed.y) !== north) end.y = fixed.y;
+		const minWidth = Math.min(b.width, 1 / ctx.canvas.width);
+		const minHeight = Math.min(b.height, 1 / ctx.canvas.height);
+		end.x = !b.width ? fixed.x : west ? Math.min(end.x, fixed.x - minWidth) : Math.max(end.x, fixed.x + minWidth);
+		end.y = !b.height ? fixed.y : north ? Math.min(end.y, fixed.y - minHeight) : Math.max(end.y, fixed.y + minHeight);
 	}
 	if (mark.type === "arrow") {
 		// With a flat axis the two handles coincide; use the other axis to pick the endpoint.

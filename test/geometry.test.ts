@@ -102,3 +102,15 @@ it("round-trips stroke coordinates, direction and style through native Canvas bo
 		assert.equal(fromBoard({ ...row, x: -1 }, size), undefined);
 	}
 });
+
+it("keeps shared arrows and strokes resizable after a handle crosses its opposite", () => {
+	const marks: Mark[] = [
+		{ ...style, type: "arrow", x: 0.75, y: 0.25, toX: 0.25, toY: 0.75 },
+		{ ...style, type: "pen", points: [{ x: 0.25, y: 0.25 }, { x: 0.75, y: 0.75 }] },
+	];
+	for (const mark of marks) {
+		const shrunk = resize(ctx, mark, "se", { x: 0, y: 0 }, true);
+		const expanded = resize(ctx, shrunk, "se", { x: 0.75, y: 0.75 }, true);
+		assert.deepEqual(expanded, mark);
+	}
+});
