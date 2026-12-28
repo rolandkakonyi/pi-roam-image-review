@@ -1,7 +1,9 @@
+import type { SessionId } from "@earendil-works/pi-roam/v1";
 import type { ImageViewerItem } from "@earendil-works/elanor-react";
+import type { Picture } from "./images.ts";
 import type { Annotation, Mark } from "./plugin.ts";
 
-export type PictureItem = ImageViewerItem & { key: string; path: string; annotations?: Annotation[] };
+export type PictureItem = ImageViewerItem & Picture & { key: string; session: SessionId };
 export type Point = { x: number; y: number };
 export type Tool = Annotation["type"];
 export type Box = { x: number; y: number; width: number; height: number };
@@ -39,7 +41,7 @@ export function shape(tool: Tool, points: Point[]): Annotation {
 	}
 }
 
-function geometry(mark: Annotation): Box {
+export function geometry(mark: Annotation): Box {
 	if ("points" in mark) {
 		let left = 1, top = 1, right = 0, bottom = 0;
 		for (const { x, y } of mark.points) {
@@ -66,13 +68,18 @@ export function move(ctx: CanvasRenderingContext2D, mark: Mark, delta: Point): M
 	return { ...mark, ...shift(b) };
 }
 
-export function resize(ctx: CanvasRenderingContext2D, mark: Mark, corner: Corner, point: Point): Mark {
+export function resize(ctx: CanvasRenderingContext2D, mark: Mark, corner: Corner, point: Point, scaleOnly = false): Mark {
 	const b = bounds(ctx, mark);
 	const west = corner.endsWith("w");
 	const north = corner.startsWith("n");
 	const fixed = { x: west ? b.x + b.width : b.x, y: north ? b.y + b.height : b.y };
 	const end = { x: clamp(point.x), y: clamp(point.y) };
 	if ("width" in mark) return { ...mark, ...box(fixed, end) };
+	// Canvas can change a stroke's box, but cannot mirror or rewrite its points.
+	if (scaleOnly) {
+		if (!b.width || (end.x < fixed.x) !== west) end.x = fixed.x;
+		if (!b.height || (end.y < fixed.y) !== north) end.y = fixed.y;
+	}
 	if (mark.type === "arrow") {
 		// With a flat axis the two handles coincide; use the other axis to pick the endpoint.
 		const startX = west === (mark.x < mark.toX);

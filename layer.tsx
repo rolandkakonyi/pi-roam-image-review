@@ -2,6 +2,7 @@ import { type PointerEvent, useLayoutEffect, useRef, useState } from "react";
 import { type Box, bounds, box, type Corner, move, paint, pick, type PictureItem, type Point, resize, shape } from "./annotations.ts";
 import type { Annotation, Mark } from "./plugin.ts";
 import { useReview } from "./review.ts";
+import { Cursors } from "./shared.tsx";
 import styles from "./viewer.module.css";
 
 export type Tool = Annotation["type"] | "select" | "area";
@@ -85,17 +86,22 @@ type LayerProps = {
 	picture: PictureItem;
 	marks: Mark[];
 	thumbnail?: boolean;
+	cursors?: boolean;
 	editor?: Interaction;
 	pending?: Annotation;
 };
 
-export function Layer({ picture, marks, thumbnail, editor, pending }: LayerProps) {
+export function Layer({ picture, marks, thumbnail, cursors, editor, pending }: LayerProps) {
+	const pointer = useRef<Point | null>(null);
 	const canvas = useRef<HTMLCanvasElement>(null);
 	const gesture = useRef<Gesture | null>(null);
 	const [preview, setPreview] = useState<{ mark?: Annotation; area?: Box }>();
 	const [frame, setFrame] = useState<Box>();
 	const scale = Math.min(1, (thumbnail ? 512 : 2048) / Math.max(picture.width, picture.height));
 	const selection = editor?.selection;
+	useLayoutEffect(() => {
+		if (!editor) pointer.current = null;
+	}, [editor]);
 	const area = preview?.area ?? (selection && "area" in selection ? selection.area : undefined);
 	useLayoutEffect(() => {
 		const ctx = canvas.current?.getContext("2d");
@@ -124,6 +130,7 @@ export function Layer({ picture, marks, thumbnail, editor, pending }: LayerProps
 		const rect = target.getBoundingClientRect();
 		const unit = (value: number) => Math.max(0, Math.min(1, value));
 		const point = { x: unit((event.clientX - rect.left) / rect.width), y: unit((event.clientY - rect.top) / rect.height) };
+		if (cursors) pointer.current = point;
 		if (event.type === "pointerdown") {
 			if (event.button !== 0) return;
 			target.focus({ preventScroll: true });
@@ -148,7 +155,7 @@ export function Layer({ picture, marks, thumbnail, editor, pending }: LayerProps
 			if (event.type === "pointerdown") editor.select({ id: mark.id });
 			const delta = { x: point.x - start.x, y: point.y - start.y };
 			if (Math.hypot(delta.x * rect.width, delta.y * rect.height) < 2) return setPreview(undefined);
-			const next = corner ? resize(ctx, mark, corner, point) : move(ctx, mark, delta);
+			const next = corner ? resize(ctx, mark, corner, point, !!picture.board) : move(ctx, mark, delta);
 			if (done) editor.replace(next);
 			else setPreview({ mark: next });
 		}
@@ -161,8 +168,9 @@ export function Layer({ picture, marks, thumbnail, editor, pending }: LayerProps
 				ref={canvas} className={styles.overlay} data-editing={editor?.tool} tabIndex={editor ? -1 : undefined}
 				width={Math.max(1, Math.round(picture.width * scale))} height={Math.max(1, Math.round(picture.height * scale))}
 				onPointerDownCapture={draw} onPointerMoveCapture={draw} onPointerUpCapture={draw}
-				onLostPointerCapture={cancel}
+				onPointerLeave={() => { pointer.current = null; }} onLostPointerCapture={cancel}
 			/>
+			{cursors && <Cursors key={picture.key} picture={picture} pointer={pointer} />}
 			{outline && <div className={styles.frame} data-selection={area ? "area" : "mark"} style={{
 				left: `${outline.x * 100}%`, top: `${outline.y * 100}%`,
 				width: `${outline.width * 100}%`, height: `${outline.height * 100}%`,

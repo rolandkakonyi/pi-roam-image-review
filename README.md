@@ -75,11 +75,38 @@ controls the size of text and pins.
 - **Undo** with Ctrl/Cmd+Z and **Redo** with Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y.
   History is per image and lasts while the gallery stays mounted in the transcript.
 
-The check mark exits editing. Pi Roam saves committed marks and layer visibility
+The check mark exits editing. For personal reviews, Pi Roam saves marks and layer visibility
 for your account in this browser, separately for each image occurrence. Reopen
 the conversation or reload to keep working. Changing a file's modification time
 or size starts a fresh review. Storage can be cleared or evicted when full;
 download a copy for long-term use. The original file never changes.
+
+### Shared review with Canvas (experimental)
+
+Ask the assistant to “start a shared review of `screen.png` on a new Canvas
+board.” The assistant can link one dedicated board in the session to the
+image with Code Mode:
+
+```js
+const { board } = await tools.pi__canvas__board__make({ name: "Screen review" });
+await tools.show_images({ images: [{ path: "screen.png", board }] });
+```
+
+Open the thumbnail and look for **Shared** before annotating. Everyone with
+Canvas drawing access can change or delete any supported mark. Edits go to the
+board on release. Other viewers see your name and cursor while you point in
+editing mode. **People** and **Agent** filters affect only your view. Entries
+without `board` and images in Markdown still use personal reviews.
+
+- The board stores marks, not the picture. Everyone needs file access. Use
+  a new board for a changed image; Canvas does not check the file version.
+- Agents can use Canvas `read`, `draw`, `change` and `erase` on the same board.
+  One board unit is one original pixel, measured from the top left. Use
+  `board` instead of `annotations`; the board takes precedence.
+- Shared editing supports pen, rectangle, ellipse and single end-arrow lines
+  in three widths. Use unrotated, unfilled shapes inside the image. Unsupported
+  items stay on the board but are hidden here. Pins, text, highlighters,
+  undo/redo and Clear are only available in personal reviews.
 
 ### Share a review
 
@@ -89,7 +116,7 @@ The top download button always saves the unmodified original.
 
 **Attach to message** adds two uploads to the conversation's draft without
 sending it: a full-size PNG with visible marks and a `.annotations.json` file
-with the source path, pixel dimensions, visible `annotations` and the IDs of your
+with the source path, pixel dimensions, visible `annotations` and the IDs of human
 marks (`userIds`). Add instructions such as “Move the pin labeled Header down
 and show the revised version.” The assistant can reuse the same IDs in a new
 `show_images` gallery. The previous gallery stays intact.

@@ -9,6 +9,8 @@ const showImages = defineTool({
 	description:
 		"Show local images inline in the conversation. Group related images in one ordered gallery. " +
 		"Use absolute paths or paths relative to the session folder, not URLs. Optional alt text captions each image. " +
+		"Only on request for shared review, create a dedicated session Canvas board per image and pass its id in board instead of annotations. " +
+		"Use Canvas tools to draw unfilled, unrotated rect, ellipse, pencil or end-arrow lines in source pixels; the board does not include the image. " +
 		"Annotations use 0–1 coordinates from top left. Rectangle/ellipse (x,y,width,height), arrow (x,y,toX,toY), " +
 		"pin (x,y) take optional labels; text (x,y) requires a label. Pen/highlighter take points. " +
 		"For attached annotations.json feedback, reference marks by id. To revise, show the original path with " +

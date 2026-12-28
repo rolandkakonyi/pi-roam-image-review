@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { checkValue, type SessionId } from "@earendil-works/pi-roam/v1";
+import { NewItem } from "@earendil-works/pi-roam/v1/canvas";
 import { bounds, box, cropPixels, hit, move, resize, shape } from "../annotations.ts";
+import { fromBoard, toBoard } from "../board.ts";
 import type { Mark } from "../plugin.ts";
 
 // Fixed-width text metrics for label placement without a browser canvas.
@@ -81,4 +84,21 @@ it("keeps text visible at the edge and resolves hit tolerance in canvas pixels",
 it("rounds the two crop edges independently and exports at least one pixel", () => {
 	const crop = { x: 0.104, y: 0.999, width: 0.032, height: 0.001 };
 	assert.deepEqual(cropPixels({ width: 100, height: 100 }, crop), { x: 10, y: 99, width: 4, height: 1 });
+});
+
+it("round-trips stroke coordinates, direction and style through native Canvas boxes", () => {
+	const size = { width: 800, height: 300 };
+	const marks: Mark[] = [
+		{ ...style, type: "arrow", x: 0.75, y: 0.125, toX: 0.25, toY: 0.5 },
+		{ ...style, type: "arrow", x: 0.5, y: 0.75, toX: 0.5, toY: 0.25 },
+		{ ...style, type: "pen", points: [{ x: 1, y: 0.5 }, { x: 0.25, y: 0.5 }, { x: 0, y: 0.5 }] },
+	];
+	for (const mark of marks) {
+		const item = toBoard(mark, size);
+		assert.equal(checkValue(NewItem, item), undefined);
+		const row = { ...item, z: 1, author: { kind: "agent", session: "review" as SessionId } } as const;
+		assert.deepEqual(fromBoard(row, size), mark);
+		assert.equal(fromBoard({ ...row, rotation: Math.PI }, size), undefined);
+		assert.equal(fromBoard({ ...row, x: -1 }, size), undefined);
+	}
 });

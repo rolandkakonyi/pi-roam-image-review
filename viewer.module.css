@@ -296,3 +296,32 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+
+.layers strong {
+	padding-inline: 0.6rem;
+	color: #77e7ac;
+	white-space: nowrap;
+}
+
+.cursor {
+	transform: translate(0.75rem, 0.875rem);
+	position: absolute;
+	pointer-events: none;
+	color: #fff;
+	background: #174eae;
+	padding: 0.25rem 0.5rem;
+	font: 600 0.75rem/1.3 system-ui;
+	border-radius: 0 0.6rem 0.6rem;
+	box-shadow: 0 1px 5px #0005;
+}
+
+.cursor::before {
+	content: "";
+	position: absolute;
+	left: -0.75rem;
+	top: -0.875rem;
+	width: 1.125rem;
+	height: 1.25rem;
+	background: inherit;
+	clip-path: polygon(0 0, 100% 62%, 54% 68%, 29% 100%);
+}

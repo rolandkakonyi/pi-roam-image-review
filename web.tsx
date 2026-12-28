@@ -35,7 +35,7 @@ function ImageResult({ call }: { call: ToolCall }) {
 		if (checkValue(GalleryRequest, request) !== undefined) return [];
 		return (request as GalleryRequest).images
 			.filter(({ path }) => isLocalImage(path))
-			.map(({ path, alt = "", annotations }) => ({ path, alt, annotations }));
+			.map(({ path, alt = "", annotations, board }) => ({ path, alt, annotations, board }));
 	}, [request]);
 	return pictures.length > 0 ? <SessionImages session={call.session} entry={`tool:${call.toolCall}`} pictures={pictures} /> : null;
 }
@@ -73,6 +73,7 @@ function SessionImages({ session, entry, pictures }: GalleryInput & { session: S
 	return (
 		<Gallery
 			key={JSON.stringify([session, machine, folder])}
+			session={session}
 			entry={JSON.stringify([session, machine, entry])}
 			files={hold.held.plain}
 			folder={folder}
@@ -101,7 +102,7 @@ async function load(files: Access, path: string, ctx: Context) {
 	return { src, modified: file.modified, size: file.size, filename: lastName(path), width: image.naturalWidth, height: image.naturalHeight };
 }
 
-function Gallery({ files, folder, pictures, entry }: GalleryInput & { files: Access; folder: string }) {
+function Gallery({ files, folder, pictures, entry, session }: GalleryInput & { session: SessionId; files: Access; folder: string }) {
 	const [items, setItems] = useState<PictureItem[]>([]);
 	const [settled, setSettled] = useState(false);
 	const run = useEffectEvent(useAction().overlap);
@@ -128,10 +129,10 @@ function Gallery({ files, folder, pictures, entry }: GalleryInput & { files: Acc
 			if (signal.aborted) return URL.revokeObjectURL(result.value.src);
 			urls.push(result.value.src);
 			for (const index of indices) {
-				const { alt, annotations } = pictures[index];
+				const { alt, annotations, board } = pictures[index];
 				const { modified, size, ...image } = result.value;
-				const key = JSON.stringify([entry, index, path, modified, size]);
-				loaded[index] = { ...image, key, path: pictures[index].path, alt: alt || image.filename, annotations };
+				const key = JSON.stringify([entry, index, path, modified, size, ...(board ? [board] : [])]);
+				loaded[index] = { ...image, key, session, board, path: pictures[index].path, alt: alt || image.filename, annotations };
 			}
 			setItems(loaded.filter(Boolean));
 		});
@@ -143,7 +144,7 @@ function Gallery({ files, folder, pictures, entry }: GalleryInput & { files: Acc
 			controller.abort();
 			urls.forEach((url) => URL.revokeObjectURL(url));
 		};
-	}, [files, folder, pictures, entry]);
+	}, [files, folder, pictures, entry, session]);
 
 	return items.length > 0 ? <Viewer items={items} settled={settled} /> : null;
 }

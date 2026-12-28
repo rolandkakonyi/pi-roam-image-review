@@ -1,4 +1,5 @@
 import { arr, lit, num, obj, oneOf, opt, plugin, type Static, str, union } from "@earendil-works/pi-roam/v1";
+import type { BoardId } from "@earendil-works/pi-roam/v1/canvas";
 
 export const inlineImagePlugin = plugin("rolandk.pictures");
 export const SHOW_IMAGES = "show_images";
@@ -26,6 +27,8 @@ export type Annotation = Static<typeof Annotation>;
 export type Mark = Annotation & { id: string; layer: "agent" | "user" };
 
 export const GalleryRequest = obj({
-	images: arr(obj({ path: str({ min: 1 }), alt: opt(str()), annotations: opt(arr(Annotation)) }), { min: 1 }),
+	images: arr(obj({
+		path: str({ min: 1 }), alt: opt(str()), board: opt(str<BoardId>({ min: 1 })), annotations: opt(arr(Annotation)),
+	}), { min: 1 }),
 });
 export type GalleryRequest = Static<typeof GalleryRequest>;

@@ -1,3 +1,4 @@
+import { uuidv7 } from "@earendil-works/pi-roam/v1";
 import { IconButton, ImageGrid, ImageViewer } from "@earendil-works/elanor-react";
 import {
 	ArrowUpwardIcon, CheckIcon, CloseIcon, DeleteIcon, DrawIcon, EditIcon, KeepIcon,
@@ -5,6 +6,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { cropPixels, palette, type PictureItem } from "./annotations.ts";
+import { boardColors, weights } from "./board.ts";
 import { Export } from "./export.tsx";
 import { type Ink, Layer, type Selection, Thumbnail, type Tool } from "./layer.tsx";
 import type { Annotation, Mark } from "./plugin.ts";
@@ -16,12 +18,15 @@ type Editor = { tool: Tool; selection?: Selection; draft?: Mark };
 
 function useEditor(picture: PictureItem) {
 	const review = useReview(picture);
-	const { marks, visible, visibility, save } = review;
+	const { marks, visible, visibility, save, shared } = review;
+	const available = shared ? tools.filter(([tool]) => tool !== "highlighter" && tool !== "pin" && tool !== "text") : tools;
 	const [histories, setHistories] = useState(new Map<string, History>());
 	const { past, future } = histories.get(picture.key) ?? { past: [], future: [] };
 	const record = (next: History) => setHistories(new Map(histories).set(picture.key, next));
 	const [editor, edit] = useState<Editor>();
-	const [ink, setInk] = useState<Ink>({});
+	const [localInk, setLocalInk] = useState<Ink>({});
+	const [boardInk, setBoardInk] = useState<Ink>({});
+	const ink = shared ? boardInk : localInk;
 	const selection = editor?.selection;
 	const selected = selection && "id" in selection ? visible.find((mark) => mark.id === selection.id) : undefined;
 	const crop = selection && "area" in selection ? selection.area : undefined;
@@ -46,9 +51,15 @@ function useEditor(picture: PictureItem) {
 		save(future[0]);
 	}
 	function replace(mark: Mark) {
+		if (shared) return shared.replace(mark);
 		commit(marks.map((item) => item.id === mark.id ? mark : item));
 	}
 	function add(annotation: Annotation) {
+		if (shared) {
+			shared.add({ ...annotation, id: uuidv7(), layer: "user" });
+			if (!visibility.user) toggle("user");
+			return;
+		}
 		const id = `u-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
 		const mark: Mark = { ...annotation, layer: "user", id };
 		if (mark.type === "pin" || mark.type === "text") edit({ tool: mark.type, draft: mark });
@@ -65,7 +76,8 @@ function useEditor(picture: PictureItem) {
 		select(selection);
 	}
 	function remove() {
-		if (selected) commit(marks.filter((mark) => mark !== selected));
+		if (shared && selected) shared.erase(selected.id);
+		else if (selected) commit(marks.filter((mark) => mark !== selected));
 		select();
 	}
 	function clear() {
@@ -73,15 +85,17 @@ function useEditor(picture: PictureItem) {
 		select();
 	}
 	function style(change: Ink) {
-		if (selected) replace({ ...selected, ...change });
-		else setInk({ ...ink, ...change });
+		if (shared && selected) shared.replace({ ...selected, ...change }, change);
+		else if (selected) replace({ ...selected, ...change });
+		else if (shared) setBoardInk({ ...ink, ...change });
+		else setLocalInk({ ...ink, ...change });
 	}
 	function toggle(layer?: Mark["layer"]) {
 		if (selected && (!layer || selected.layer === layer)) select();
 		save(marks, layer ? { ...visibility, [layer]: !visibility[layer] }
 			: { agent: !visible.length, user: !visible.length });
 	}
-	const editLabel = selected && !("points" in selected) ? () => edit({ tool: "select", selection, draft: selected }) : undefined;
+	const editLabel = !shared && selected && !("points" in selected) ? () => edit({ tool: "select", selection, draft: selected }) : undefined;
 	function keyDown(event: KeyboardEvent) {
 		if (!editor || editor.draft || event.altKey || event.nativeEvent.isComposing) return;
 		if (event.target instanceof HTMLSelectElement && !event.ctrlKey && !event.metaKey) {
@@ -89,8 +103,9 @@ function useEditor(picture: PictureItem) {
 			return;
 		}
 		const key = event.key.toLowerCase();
-		const tool = tools.find(([, , shortcut]) => shortcut === key);
+		const tool = available.find(([, , shortcut]) => shortcut === key);
 		if (event.metaKey || event.ctrlKey) {
+			if (shared) return;
 			if (key === "z") event.shiftKey ? redo() : undo();
 			else if (key === "y") redo();
 			else return;
@@ -103,7 +118,7 @@ function useEditor(picture: PictureItem) {
 		event.stopPropagation();
 	}
 	return {
-		...review, editor, ink, selected, crop, past, future, keyDown, style, undo, redo, remove, clear,
+		...review, available, editor, ink, selected, crop, past, future, keyDown, style, undo, redo, remove, clear,
 		choose, finish, editLabel, label, toggle, select, add, replace,
 	};
 }
@@ -116,7 +131,8 @@ export function Viewer({ items, settled }: { items: PictureItem[]; settled: bool
 	const [index, setIndex] = useState(0);
 	const picture = items[index];
 	const controls = useEditor(picture);
-	const { editor, marks, visible, visibility, toggle, finish, crop } = controls;
+	const { marks, visible, visibility, toggle, finish, crop, shared } = controls;
+	const editor = shared && !shared.editable ? undefined : controls.editor;
 	const pixels = crop && cropPixels(picture, crop);
 	return (
 		<>
@@ -139,8 +155,8 @@ export function Viewer({ items, settled }: { items: PictureItem[]; settled: bool
 						aria-description={visible.map((mark) => "label" in mark && mark.label ? `${mark.type}: ${mark.label}` : mark.type).join(". ")}
 						renderItem={(item) => {
 							if (item !== picture) return <Neighbor picture={item} />;
-							if (!editor && !visible.length) return undefined;
-							return <Layer picture={item} marks={visible} pending={editor?.draft}
+							if (!editor && !visible.length && !shared?.connected) return undefined;
+							return <Layer picture={item} cursors={shared?.connected} marks={visible} pending={editor?.draft}
 								editor={editor && !editor.draft ? {
 									...editor, ink: controls.ink, select: controls.select, add: controls.add, replace: controls.replace,
 								} : undefined}
@@ -155,20 +171,22 @@ export function Viewer({ items, settled }: { items: PictureItem[]; settled: bool
 								{visible.length ? <VisibilityIcon /> : <VisibilityOffIcon />}
 							</IconButton>
 						)}
-						<IconButton aria-label={editor ? "Finish annotating" : "Annotate"} title={editor ? "Done" : "Annotate"}
+						<IconButton disabled={shared && !shared.editable} aria-label={editor ? "Finish annotating" : "Annotate"} title={editor ? "Done" : "Annotate"}
 							onClick={() => editor ? finish() : controls.choose("pen")}>
 							{editor ? <CheckIcon /> : <DrawIcon />}
 						</IconButton>
 						<ImageViewer.Download aria-label="Download original" />
 					</ImageViewer.Actions>
-					{marks.length > 0 && !editor?.draft && <div className={styles.layers} role="group" aria-label="Annotation layers">
+					{(shared || marks.length > 0) && !editor?.draft && <div className={styles.layers} role="group" aria-label="Annotation layers">
+						{shared && <strong title={`Canvas board: ${picture.board}`}>{shared.status}</strong>}
 						{(["agent", "user"] as const).map((layer) => (
-							<button key={layer} aria-label={`${layer === "agent" ? "Agent" : "My"} annotations`}
+							<button key={layer} aria-label={`${layer === "agent" ? "Agent" : shared ? "People" : "My"} annotations`}
 								aria-pressed={visibility[layer]} onClick={() => toggle(layer)}>
-								{visibility[layer] ? <VisibilityIcon /> : <VisibilityOffIcon />}{layer === "agent" ? "Agent" : "Mine"}
+								{visibility[layer] ? <VisibilityIcon /> : <VisibilityOffIcon />}{layer === "agent" ? "Agent" : shared ? "People" : "Mine"}
 							</button>
 						))}
 					</div>}
+					{shared?.error && <span className={styles.warning} role="alert">{shared.error}</span>}
 					{controls.unsaved && <span className={styles.warning} role="alert">Edits couldn’t be saved on this device.</span>}
 					{editor?.draft ? <LabelForm draft={editor.draft} finish={controls.label} /> : editor && (
 						<div className={styles.bar} role="group" aria-label="Annotation tools">
@@ -216,12 +234,12 @@ function Toolbar({ controls, tool }: { controls: Controls; tool: Tool }) {
 	const { selected, ink, style, remove, editLabel, visible, choose, undo, redo, past, future, clear } = controls;
 	const color = (selected ?? ink).color ?? ((selected?.type ?? tool) === "highlighter" ? "yellow" : "red");
 	const weight = (selected ?? ink).weight ?? 1;
-	const widths = [0.5, 1, 1.5, 2, 3];
+	const widths: number[] = controls.shared ? Object.values(weights) : [0.5, 1, 1.5, 2, 3];
 	if (!widths.includes(weight)) widths.push(weight);
 	return (
 		<>
 			<div className={styles.tools}>
-				{tools.map(([name, title, key, icon]) => (
+				{controls.available.map(([name, title, key, icon]) => (
 					<button key={name} aria-label={title} aria-keyshortcuts={key} title={`${title} (${key.toUpperCase()})`}
 						aria-pressed={tool === name} onClick={() => choose(name)}>
 						{icon}
@@ -231,7 +249,7 @@ function Toolbar({ controls, tool }: { controls: Controls; tool: Tool }) {
 			<div className={styles.adjust}>
 				<label className={styles.swatch} title={`Color: ${color}`} style={{ color: palette[color] }}>
 					<select aria-label="Color" value={color} onChange={(e) => style({ color: e.target.value as keyof typeof palette })}>
-						{Object.keys(palette).map((key) => <option key={key} value={key}>{key}</option>)}
+						{(controls.shared ? boardColors : Object.keys(palette)).map((key) => <option key={key} value={key}>{key}</option>)}
 					</select>
 				</label>
 				<label className={styles.weight} title="Stroke width / text size">
@@ -241,10 +259,12 @@ function Toolbar({ controls, tool }: { controls: Controls; tool: Tool }) {
 					</select>
 				</label>
 				{editLabel && <button aria-label="Edit label" title="Edit label" onClick={editLabel}><EditIcon /></button>}
-				<button aria-label="Undo" title="Undo" disabled={!past.length} onClick={undo}><UndoIcon /></button>
-				<button aria-label="Redo" title="Redo" disabled={!future.length} onClick={redo}><RedoIcon /></button>
+				{!controls.shared && <>
+					<button aria-label="Undo" title="Undo" disabled={!past.length} onClick={undo}><UndoIcon /></button>
+					<button aria-label="Redo" title="Redo" disabled={!future.length} onClick={redo}><RedoIcon /></button>
+				</>}
 				{selected ? <button aria-label="Delete annotation" title="Delete annotation" onClick={remove}><DeleteIcon /></button>
-					: <button aria-label="Clear annotations" title="Clear visible annotations" disabled={!visible.length} onClick={clear}>Clear</button>}
+					: !controls.shared && <button aria-label="Clear annotations" title="Clear visible annotations" disabled={!visible.length} onClick={clear}>Clear</button>}
 			</div>
 		</>
 	);

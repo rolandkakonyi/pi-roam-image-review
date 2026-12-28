@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Link an image to a Pi Roam Canvas board for experimental shared reviews
+  with other people and agents.
 - Show one ordered inline gallery per `show_images` call, with optional
   captions and a position indicator in the full-screen viewer.
 - Draw, style and edit individual marks and comments with keyboard shortcuts.

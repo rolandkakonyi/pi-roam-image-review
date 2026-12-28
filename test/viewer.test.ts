@@ -3,17 +3,20 @@ import { cp, mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it, type TestContext } from "node:test";
-import { BACKGROUND_CONTEXT as context, sessionOf, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, sessionOf, SIGN_IN_STORAGE, until } from "@earendil-works/pi-roam/v1";
+import { BoardKind } from "@earendil-works/pi-roam/v1/canvas";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { inputMentions } from "@earendil-works/pi-roam/v1/harness";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
+import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
-	type Browser,
+	Browser,
 	callAnswer,
 	DESKTOP,
 	openPage,
 	owner,
+	person,
 	PHONE,
 	TEST_MODEL_PROVIDER,
 	testModelProvider,
@@ -28,7 +31,8 @@ async function openTranscript(t: TestContext, answer: (folder: string) => string
 	t.after(() => rm(folder, { recursive: true, force: true }));
 	const plugin = join(folder, "plugin");
 	for (const file of [
-		"plugin.json", "plugin.ts", "worker.ts", "web.tsx", "images.ts", "viewer.tsx", "annotations.ts", "review.ts", "layer.tsx", "export.tsx", "viewer.module.css",
+		"plugin.json", "plugin.ts", "worker.ts", "web.tsx", "images.ts", "viewer.tsx", "annotations.ts", "review.ts",
+		"shared.tsx", "board.ts", "layer.tsx", "export.tsx", "viewer.module.css",
 	]) await cp(file, join(plugin, file));
 
 	const page = await openPage({ plugins: [plugin, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP }, context);
@@ -58,7 +62,7 @@ async function openTranscript(t: TestContext, answer: (folder: string) => string
 		await browser.enter();
 		await browser.wait('document.querySelector("[data-transcript-quote]")');
 	}
-	return { page, session, folder, browser, ask, origin: page.origin };
+	return { page, store, session, folder, browser, ask, origin: page.origin };
 }
 
 it("opens local pictures in a dialog without leaving the transcript", async (t) => {
@@ -380,6 +384,84 @@ function editor(browser: Browser) {
 	return { viewer, canvas, open, click, key, choose };
 }
 
+it("shares a session Canvas board between two image viewers and the agent", async (t) => {
+	// The model script is set before the session exists. Resolve its board at tool-call time.
+	const board = `const [{ thing: board }] = await tools.pi__things__workspace__things({ kind: "pi__canvas__board" });`;
+	const { page, store, session, folder, browser, ask } = await openTranscript(t, () => [
+		callAnswer("codemode", { code: `${board}
+			await tools.show_images({ images: [{ path: "test.png", board }] });` }),
+		"Review this picture.",
+		callAnswer("codemode", { code: `${board}
+			const { items: [rectangle] } = await tools.pi__canvas__board__read({ board });
+			const { items: [item] } = await tools.pi__canvas__board__draw({ board, items: [
+				{ kind: "ellipse", x: 32, y: 40, w: 128, h: 80 },
+			] });
+			await tools.pi__canvas__board__change({ board, items: [{ item, x: 96 }, { item: rectangle.id, x: 32 }] });` }),
+		"Moved both shapes.",
+	]);
+	await store.make({
+		kind: BoardKind.name, workspace: session, name: "Review", input: {},
+		by: { kind: "person", person: page.as.person },
+	}, context);
+	await writeFile(join(folder, "test.png"), await blankImage(browser));
+	await ask();
+	const first = editor(browser);
+	const box = await first.open();
+
+	// openPage starts a new server. Sign the second editor into this one in a fresh browser context.
+	const reviewer = await person(page.server, { name: "Reviewer", in: [session] }, context);
+	const { token } = await page.server.host.root(async (ctx) => (await ctx.get(SignIns, {})).issue({
+		person: reviewer.person, name: reviewer.name, provider: "test", subject: reviewer.person, label: "Reviewer", kind: "browser",
+	}, ctx), context);
+	const other = await Browser.start();
+	t.after(() => other.close());
+	await other.size(DESKTOP);
+	await other.open(`${page.origin}/_pi-roam/signed-in`);
+	await other.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
+	await other.open(`${page.origin}/w/${store.pi}/${session}?view=pi.transcript.session`);
+	const second = editor(other);
+	const { x, y } = await second.open();
+	const description = `document.querySelector('${first.viewer} [role="group"][aria-label="test.png"]').getAttribute('aria-description')`;
+	const ink = (x: number, y: number) => `document.querySelector('${first.canvas}').getContext('2d')
+		.getImageData(${x - 3}, ${y - 3}, 7, 7).data.some(value => value > 0)`;
+
+	await first.click("Rectangle");
+	await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: box.x + 64, y: box.y + 40 });
+	await other.wait(`document.querySelector('${second.viewer} [data-board-cursor]')`);
+	await browser.drag(first.canvas, box.x + 480, box.y + 300);
+	await other.wait(`${description} === 'rectangle'`);
+	await second.click("Select");
+	await other.drag(second.canvas, x + 128, y + 80);
+	await browser.wait(`${ink(128, 120)} && !${ink(320, 240)}`);
+	// The board may deliver the move to the first viewer before the second gets its updated handles.
+	const frame = `${second.viewer} [data-selection="mark"]`;
+	await other.wait(`Math.abs(document.querySelector('${frame}').getBoundingClientRect().left - ${x + 128}) < 2`);
+	await other.drag(`${frame} [data-corner="se"]`, x + 384, y + 240);
+	await browser.wait(`${ink(384, 120)} && !${ink(288, 120)}`);
+	await browser.wait(`document.querySelector('${first.viewer} [data-board-cursor]')?.textContent === 'Reviewer'`);
+	await second.click("Delete annotation");
+	await browser.wait(`${description} === '' && !${ink(384, 120)}`);
+
+	await browser.drag(first.canvas, box.x + 480, box.y + 300);
+	await other.wait(`${description} === 'rectangle' && ${ink(320, 240)}`);
+	await browser.escape();
+	await browser.wait(`!document.querySelector('${first.viewer}')`);
+	await browser.type("[data-message]", "Draw an ellipse and move both shapes.");
+	await browser.enter();
+	const revised = `${description} === 'rectangle. ellipse' && ${ink(96, 80)} && !${ink(32, 80)}
+		&& ${ink(32, 240)} && !${ink(320, 240)}`;
+	await other.wait(revised);
+	await second.click("People annotations");
+	await other.wait(`${description} === 'ellipse' && !${ink(32, 240)}`);
+	await browser.reload();
+	await first.open();
+	await browser.wait(revised);
+	assert.equal(await other.evaluate(description), "ellipse");
+	assert.deepEqual(browser.errors, []);
+	assert.deepEqual(other.errors, []);
+	assert.deepEqual(page.server.errors, []);
+});
+
 it("edits one mark, preserves layers across reload and never exports hidden annotations", async (t) => {
 	const { folder, ask, browser } = await openTranscript(t, () => [
 		callAnswer("show_images", { images: [{ path: "edit.png", annotations: [
@@ -523,4 +605,21 @@ it("selects enclosed pins on a later image and prevents truncated feedback", asy
 	await click("My annotations");
 	await click("Attach to message");
 	await browser.wait(`document.querySelectorAll('[data-message] [data-chip-kind="mention"]').length === 2`);
+});
+
+it("does not fall back to private editing when a linked board is unavailable", async (t) => {
+	const { folder, ask, browser } = await openTranscript(t, () => [
+		callAnswer("show_images", { images: [{ path: "test.png", board: "unavailable" }, { path: "test.png" }] }),
+		"Two views.",
+	]);
+	await writeFile(join(folder, "test.png"), await blankImage(browser));
+	await ask();
+	const { viewer, click, canvas } = editor(browser);
+	await browser.click("[data-inline-images] button:first-child");
+	await browser.settled(viewer);
+	await browser.wait(`document.querySelector('${viewer} [aria-label="Annotation layers"]').innerText.includes('Board unavailable')`);
+	assert.equal(await browser.evaluate(`document.querySelector('${viewer} [aria-label="Annotate"]').disabled`), true);
+	await click("Next image");
+	await click("Annotate");
+	await browser.wait(`document.querySelector('${canvas}')`);
 });
