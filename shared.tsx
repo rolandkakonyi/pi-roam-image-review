@@ -27,7 +27,7 @@ export function useShared(picture: PictureItem) {
 	}
 	function replace(mark: Mark, original: Mark) {
 		if (!draw) return;
-		// Compare with pointer-down, not the latest row: another viewer may have resized it during a move.
+		// Leave unrelated fields to Canvas, including edits that have not reached this viewer yet.
 		const before = placement(original, picture);
 		const after = placement(mark, picture);
 		const patch: ItemChange = { item: mark.id as ItemId };

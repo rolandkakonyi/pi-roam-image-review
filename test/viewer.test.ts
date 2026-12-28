@@ -439,20 +439,26 @@ it("shares a session Canvas board between two image viewers and the agent", asyn
 	await first.click("Select");
 	await browser.click(first.canvas);
 	await second.click("Select");
-	await other.drag(second.canvas, x + 128, y + 80, async () => {
+	await other.drag(second.canvas, x + 128, y + 300, async () => {
 		// A move must not undo someone else's resize while the pointer is down.
 		await browser.drag(`${frame} [data-corner="se"]`, box.x + 512, box.y + 328);
 		await browser.wait(ink(512, 240));
+		// The thumbnail follows the board, not the in-progress drag preview.
+		await other.wait(`(() => {
+			const thumb = document.querySelector('[data-inline-images] canvas');
+			return thumb.getContext('2d').getImageData(thumb.width * 0.8 - 2, thumb.height * 0.6, 5, 1).data.some(v => v);
+		})()`);
 	});
-	await browser.wait(`${ink(128, 120)} && !${ink(320, 240)}`);
-	assert.equal(await browser.evaluate(ink(320, 120)), true, "retained the new width after moving");
+	await browser.wait(`!${ink(320, 240)}`);
+	assert.equal(await browser.evaluate(ink(128, 272)), true, "kept the resized shape inside the image");
+	assert.equal(await browser.evaluate(ink(320, 320)), true, "retained the new width after moving");
 	// The board may deliver the move to the first viewer before the second gets its updated handles.
 	await other.wait(`Math.abs(document.querySelector('${frame}').getBoundingClientRect().left - ${x + 128}) < 2`);
-	await other.drag(`${frame} [data-corner="se"]`, x + 384, y + 240);
-	await browser.wait(`${ink(384, 120)} && !${ink(288, 120)}`);
+	await other.drag(`${frame} [data-corner="ne"]`, x + 384, y + 240);
+	await browser.wait(`${ink(384, 320)} && !${ink(320, 320)}`);
 	await browser.wait(`document.querySelector('${first.viewer} [data-board-cursor]')?.textContent === 'Reviewer'`);
 	await second.click("Delete annotation");
-	await browser.wait(`${description} === '' && !${ink(384, 120)}`);
+	await browser.wait(`${description} === '' && !${ink(384, 320)}`);
 
 	await first.click("Rectangle");
 	await browser.drag(first.canvas, box.x + 480, box.y + 300);

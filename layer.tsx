@@ -19,7 +19,7 @@ type Interaction = {
 
 type Gesture =
 	| { kind: "draw"; tool: Annotation["type"]; points: Point[] }
-	| { kind: "mark"; start: Point; mark: Mark; corner?: Corner }
+	| { kind: "mark"; start: Point; id: string; corner?: Corner }
 	| { kind: "area"; start: Point; original?: Box; corner?: Corner };
 
 const opposite: Record<Corner, Corner> = { nw: "se", ne: "sw", sw: "ne", se: "nw" };
@@ -52,7 +52,7 @@ function startGesture(ctx: CanvasRenderingContext2D, marks: Mark[], editor: Inte
 				corner = key;
 			}
 		}
-		if (selected && corner) return { kind: "mark", mark: selected, start, corner };
+		if (selected && corner) return { kind: "mark", id: selected.id, start, corner };
 		if (area && (corner || (start.x >= area.x && start.x <= area.x + area.width &&
 			start.y >= area.y && start.y <= area.y + area.height))) {
 			return { kind: "area", start, original: area, corner };
@@ -61,7 +61,7 @@ function startGesture(ctx: CanvasRenderingContext2D, marks: Mark[], editor: Inte
 	if (tool === "select") {
 		const tolerance = 7 * ctx.canvas.width / width;
 		const mark = pick(ctx, marks, start, tolerance);
-		if (mark) return { kind: "mark", start, mark };
+		if (mark) return { kind: "mark", start, id: mark.id };
 	}
 	return { kind: "area", start };
 }
@@ -151,7 +151,10 @@ export function Layer({ picture, marks, thumbnail, cursors, editor, pending }: L
 			if (!done) setPreview({ area });
 			else editor.select(area.width * rect.width >= 2 && area.height * rect.height >= 2 ? { area } : undefined);
 		} else {
-			const { mark, start, corner } = drag;
+			const { id, start, corner } = drag;
+			// Use the latest size when clamping a drag: a collaborator can resize it in flight.
+			const mark = marks.find(item => item.id === id);
+			if (!mark) return cancel();
 			if (event.type === "pointerdown") editor.select({ id: mark.id });
 			const delta = { x: point.x - start.x, y: point.y - start.y };
 			if (Math.hypot(delta.x * rect.width, delta.y * rect.height) < 2) return setPreview(undefined);
