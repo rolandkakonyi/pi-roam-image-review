@@ -122,9 +122,11 @@ and show the revised version.” The assistant can reuse the same IDs in a new
 `show_images` gallery. The previous gallery stays intact.
 
 Pi Roam limits each image input to 20 MiB and each text mention to 50 KiB.
-If either file is too large, the editor skips both uploads. Hide a layer or
-remove long strokes to reduce the JSON, or download the PNG. Other attachments
-in the draft also count toward Pi Roam's overall message limits.
+To keep the JSON small, the editor rounds pen and highlighter coordinates to
+five decimal places in the attachment only. If either file is still too large,
+the editor skips both uploads. Hide a layer or remove long strokes to reduce
+the JSON, or download the PNG. Other attachments in the draft also count
+toward Pi Roam's overall message limits.
 
 ### Annotations from the assistant
 

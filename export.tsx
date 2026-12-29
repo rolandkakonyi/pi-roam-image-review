@@ -10,7 +10,11 @@ function attach(grid: HTMLDivElement | null, picture: PictureItem, marks: Mark[]
 	const target = grid?.closest("[data-attach-drop]");
 	if (!target) return "This conversation can’t attach files. Download the PNG instead.";
 	const { path, width, height } = picture;
-	const data = { path, width, height, ...annotationData(marks) };
+	// Keep every stroke sample but trim coordinate precision only in the attachment, not the saved review or PNG.
+	const compact = marks.map(mark => "points" in mark ? {
+		...mark, points: mark.points.map(({ x, y }) => ({ x: Number(x.toFixed(5)), y: Number(y.toFixed(5)) })),
+	} : mark);
+	const data = { path, width, height, ...annotationData(compact) };
 	const name = png.name.replace(/-annotated\.png$/, ".annotations.json");
 	const json = new File([JSON.stringify(data)], name, { type: "application/json" });
 	// Pi Roam expands only the first 50 KiB of a text mention, which would leave invalid JSON.

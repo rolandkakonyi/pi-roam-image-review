@@ -596,6 +596,49 @@ it("copies and downloads the same cropped pixels without selection handles", asy
 	assert.deepEqual(await sample(browser, png, [[2, 2], [80, 50], [191, 119]]), [[192, 120], text, highlighter, [255, 255, 255]]);
 });
 
+// The scripted model limits its responses to 10,000 characters. Draw long strokes in the viewer instead.
+async function drawStroke(browser: Browser, canvas: string, count: number) {
+	await browser.evaluate(`{
+		const canvas = document.querySelector('${canvas}');
+		const { left, top, width, height } = canvas.getBoundingClientRect();
+		canvas.setPointerCapture = () => {};
+		canvas.hasPointerCapture = () => true;
+		for (let i = 0; i < ${count}; i++) {
+			canvas.dispatchEvent(new PointerEvent(i === 0 ? 'pointerdown' : i === ${count - 1} ? 'pointerup' : 'pointermove', {
+				bubbles: true, isPrimary: true, pointerId: 1,
+				clientX: left + width * i / ${count}, clientY: top + height * (0.5 + 0.1 * Math.sin(i / 50)),
+			}));
+		}
+	}`);
+}
+
+it("attaches 1,200 freehand points without dropping samples or exceeding the text limit", async (t) => {
+	const { folder, ask, browser } = await openTranscript(t, () => "![Review](test.png)");
+	await writeFile(join(folder, "test.png"), await blankImage(browser));
+	await ask();
+	const { viewer, canvas, click, open } = editor(browser);
+	await open();
+	for (const tool of ["Pen", "Highlighter"]) {
+		await click(tool);
+		await drawStroke(browser, canvas, 600);
+	}
+	await browser.evaluate(`document.addEventListener('drop', event => {
+		window.feedback = event.dataTransfer.files[1].text();
+	}, { capture: true, once: true })`);
+	await click("Attach to message");
+	await browser.wait(`window.feedback || document.querySelector('${viewer} [role="alert"]')`);
+	const json = await browser.evaluate<string>("window.feedback");
+	assert.ok(json && Buffer.byteLength(json) <= 50 * 1024);
+	const { annotations } = JSON.parse(json);
+	assert.deepEqual(annotations.map((mark: { type: string }) => mark.type), ["pen", "highlighter"]);
+	for (const { points } of annotations) {
+		assert.equal(points.length, 600);
+		assert.ok(Math.abs(points[100].x - 1 / 6) < 0.00005);
+		assert.ok(Math.abs(points[100].y - (0.5 + 0.1 * Math.sin(2))) < 0.00005);
+	}
+	await browser.wait(`document.querySelectorAll('[data-message] [data-chip-kind="mention"]').length === 2`);
+});
+
 it("selects enclosed pins on a later image and prevents truncated feedback", async (t) => {
 	const { folder, ask, browser } = await openTranscript(t, () => [
 		callAnswer("show_images", { images: [{ path: "test.png" }, { path: "test.png", alt: "Marked", annotations: [
@@ -612,19 +655,8 @@ it("selects enclosed pins on a later image and prevents truncated feedback", asy
 	await browser.click(canvas);
 	assert.equal(await browser.text(`${viewer} [data-selection] small`), "center");
 	assert.equal(await browser.evaluate(`document.querySelector('${viewer} [aria-label="Stroke width"]').value`), "1.3");
-	// The scripted model limits its responses to 10,000 characters. Draw a long stroke in the viewer instead.
 	await click("Pen");
-	await browser.evaluate(`{
-		const canvas = document.querySelector('${canvas}');
-		const { left, top } = canvas.getBoundingClientRect();
-		canvas.setPointerCapture = () => {};
-		canvas.hasPointerCapture = () => true;
-		for (let i = 0; i <= 2500; i++) {
-			canvas.dispatchEvent(new PointerEvent(i === 0 ? 'pointerdown' : i === 2500 ? 'pointerup' : 'pointermove', {
-				bubbles: true, isPrimary: true, pointerId: 1, clientX: left + i / 4, clientY: top + 35,
-			}));
-		}
-	}`);
+	await drawStroke(browser, canvas, 2501);
 	await browser.wait(`document.querySelector('${viewer} [aria-description*="pen"]')`);
 	await click("Attach to message");
 	await browser.wait(`document.querySelector('${viewer} [role="alert"]')`);
