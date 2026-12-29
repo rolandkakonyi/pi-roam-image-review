@@ -3,7 +3,7 @@ import { BoardKind, BoardViewer, STROKE_POINTS_MAX, type ItemChange, type ItemId
 import { useAction, useHeld, useThing } from "@earendil-works/pi-roam/v1/web";
 import { type RefObject, useEffect, useMemo, useState } from "react";
 import type { PictureItem, Point } from "./annotations.ts";
-import { boardStyle, fromBoard, placement, toBoard } from "./board.ts";
+import { boardStyle, fromBoard, placement, placementTolerance, toBoard } from "./board.ts";
 import type { Mark } from "./plugin.ts";
 import styles from "./viewer.module.css";
 
@@ -32,7 +32,7 @@ export function useShared(picture: PictureItem) {
 		const after = placement(mark, picture);
 		const patch: ItemChange = { item: mark.id as ItemId };
 		for (const key of ["x", "y", "w", "h"] as const) {
-			if (Math.abs(after[key] - before[key]) > 1e-8) patch[key] = after[key];
+			if (Math.abs(after[key] - before[key]) > placementTolerance) patch[key] = after[key];
 		}
 		if (mark.color !== original.color) patch.color = boardStyle(mark).color;
 		if (mark.weight !== original.weight) patch.stroke = boardStyle(mark).stroke;

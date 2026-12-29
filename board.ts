@@ -3,6 +3,8 @@ import { geometry, type Box, type Point } from "./annotations.ts";
 import type { Mark } from "./plugin.ts";
 
 type Size = Pick<Box, "width" | "height">;
+// Position-only changes retain the stored dimensions. Ignore the same pixel rounding on read and write.
+export const placementTolerance = 1e-8;
 export const weights = { thin: 0.5, medium: 1, thick: 2 };
 export const boardColors = ["red", "orange", "yellow", "green", "blue", "violet", "black"] as const;
 
@@ -10,17 +12,22 @@ export const boardColors = ["red", "orange", "yellow", "green", "blue", "violet"
 export function fromBoard(item: Item, size: Size): Mark | undefined {
 	const { id, author, style, body, rotation } = item;
 	if (rotation || style.fill !== "none" || style.color === "gray") return;
-	const x = item.x / size.width, y = item.y / size.height;
-	const width = item.w / size.width, height = item.h / size.height;
-	if (x < 0 || y < 0 || item.x + item.w > size.width || item.y + item.h > size.height) return;
+	if (item.x < 0 || item.y < 0 || item.x + item.w > size.width + placementTolerance ||
+		item.y + item.h > size.height + placementTolerance) return;
 	const common: Pick<Mark, "id" | "layer" | "color" | "weight"> = {
 		id, layer: author.kind === "person" ? "user" : "agent",
 		color: style.color === "ink" ? "black" : style.color, weight: weights[style.stroke],
 	};
-	const at = (u: number, v: number) => ({ x: (item.x + u * item.w) / size.width, y: (item.y + v * item.h) / size.height });
+	const at = (u: number, v: number) => ({
+		x: Math.min(1, (item.x + u * item.w) / size.width),
+		y: Math.min(1, (item.y + v * item.h) / size.height),
+	});
 	switch (body.kind) {
-		case "rect": case "ellipse":
+		case "rect": case "ellipse": {
+			const { x, y } = at(0, 0);
+			const width = Math.min(1 - x, item.w / size.width), height = Math.min(1 - y, item.h / size.height);
 			return { ...common, type: body.kind === "rect" ? "rectangle" : "ellipse", x, y, width, height };
+		}
 		case "line": {
 			if (body.arrow !== "end") return;
 			const end = at(body.x2, body.y2);

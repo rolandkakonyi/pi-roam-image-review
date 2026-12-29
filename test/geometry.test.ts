@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { checkValue, type SessionId } from "@earendil-works/pi-roam/v1";
 import { NewItem } from "@earendil-works/pi-roam/v1/canvas";
-import { bounds, box, cropPixels, hit, move, resize, shape } from "../annotations.ts";
-import { fromBoard, toBoard } from "../board.ts";
+import { bounds, box, cropPixels, geometry, hit, move, resize, shape } from "../annotations.ts";
+import { fromBoard, placement, toBoard } from "../board.ts";
 import type { Mark } from "../plugin.ts";
 
 // Fixed-width text metrics for label placement without a browser canvas.
@@ -112,5 +112,25 @@ it("keeps shared arrows and strokes resizable after a handle crosses its opposit
 		const shrunk = resize(ctx, mark, "se", { x: 0, y: 0 }, true);
 		const expanded = resize(ctx, shrunk, "se", { x: 0.75, y: 0.75 }, true);
 		assert.deepEqual(expanded, mark);
+	}
+});
+
+it("keeps shared marks on the image when a position-only move rounds past the edge", () => {
+	const size = { width: 640, height: 400 };
+	const marks: Mark[] = [
+		{ ...style, type: "rectangle", x: 100 / 640, y: 70 / 400, width: 100 / 640, height: 60 / 400 },
+		{ ...style, type: "arrow", x: 100 / 640, y: 70 / 400, toX: 200 / 640, toY: 130 / 400 },
+		{ ...style, type: "pen", points: [{ x: 100 / 640, y: 70 / 400 }, { x: 200 / 640, y: 130 / 400 }] },
+	];
+	for (const mark of marks) {
+		const item = toBoard(mark, size);
+		const { y } = placement(move(ctx, mark, { x: 0, y: 1 }), size);
+		// Canvas retains the original height when only y changes.
+		const row = { ...item, y, h: 60, z: 1, author: { kind: "agent", session: "review" as SessionId } } as const;
+		const restored = fromBoard(row, size);
+		assert.ok(restored);
+		const b = geometry(restored);
+		assert.equal(b.y + b.height, 1);
+		assert.equal(fromBoard({ ...row, y: y + 0.01 }, size), undefined);
 	}
 });
