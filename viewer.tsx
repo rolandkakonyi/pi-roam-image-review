@@ -1,51 +1,203 @@
-import { IconButton, ImageGrid, ImageViewer, type ImageViewerHandle } from "@earendil-works/elanor-react";
+import { uuidv7 } from "@earendil-works/pi-roam/v1";
+import { IconButton, ImageGrid, ImageViewer } from "@earendil-works/elanor-react";
 import {
-	ArrowUpwardIcon, CheckIcon, CloseIcon, DeleteIcon, DownloadIcon, DrawIcon, KeepIcon,
-	RedoIcon, UndoIcon, VisibilityIcon, VisibilityOffIcon,
+	ArrowUpwardIcon, CheckIcon, CloseIcon, DeleteIcon, DrawIcon, EditIcon, KeepIcon,
+	RedoIcon, TitleIcon, UndoIcon, VisibilityIcon, VisibilityOffIcon,
 } from "@earendil-works/pi-roam/v1/web";
-import { type PointerEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
-import { flatten, paint, type PictureItem, type Point, shape, type Tool } from "./annotations.ts";
-import type { Annotation } from "./plugin.ts";
+import { type KeyboardEvent, useRef, useState } from "react";
+import { cropPixels, palette, type PictureItem } from "./annotations.ts";
+import { boardColors, weights } from "./board.ts";
+import { Export } from "./export.tsx";
+import { type Ink, Layer, type Selection, Thumbnail, type Tool } from "./layer.tsx";
+import type { Annotation, Mark } from "./plugin.ts";
+import { useReview } from "./review.ts";
 import styles from "./viewer.module.css";
 
-type ViewerProps = { handle: ImageViewerHandle<PictureItem>; grid: RefObject<HTMLDivElement | null> };
-type History = { past: Annotation[][]; marks: Annotation[]; future: Annotation[][] };
-type Editor = { tool: Tool; pin?: Point };
+type History = { past: Mark[][]; future: Mark[][] };
+type Editor = { tool: Tool; selection?: Selection; draft?: Mark };
+
+function useEditor(picture: PictureItem) {
+	const review = useReview(picture);
+	const { marks, visible, visibility, save, shared } = review;
+	const available = shared ? tools.filter(([tool]) => tool !== "highlighter" && tool !== "pin" && tool !== "text") : tools;
+	const [histories, setHistories] = useState(new Map<string, History>());
+	const { past, future } = histories.get(picture.key) ?? { past: [], future: [] };
+	const record = (next: History) => setHistories(new Map(histories).set(picture.key, next));
+	const [editor, edit] = useState<Editor>();
+	const [localInk, setLocalInk] = useState<Ink>({});
+	const [boardInk, setBoardInk] = useState<Ink>({});
+	const ink = shared ? boardInk : localInk;
+	const selection = editor?.selection;
+	const selected = selection && "id" in selection ? visible.find((mark) => mark.id === selection.id) : undefined;
+	const crop = selection && "area" in selection ? selection.area : undefined;
+	const select = (selection?: Selection) => edit(editor && { tool: editor.tool, selection });
+	const choose = (tool: Tool) => edit({ tool });
+	const finish = () => edit(undefined);
+
+	function commit(next: Mark[], layers = visibility) {
+		record({ past: [...past, marks], future: [] });
+		save(next, layers);
+	}
+	function undo() {
+		if (!past.length) return;
+		record({ past: past.slice(0, -1), future: [marks, ...future] });
+		select();
+		save(past[past.length - 1]);
+	}
+	function redo() {
+		if (!future.length) return;
+		record({ past: [...past, marks], future: future.slice(1) });
+		select();
+		save(future[0]);
+	}
+	function replace(mark: Mark, original: Mark) {
+		if (shared) return shared.replace(mark, original);
+		commit(marks.map((item) => item.id === mark.id ? mark : item));
+	}
+	function add(annotation: Annotation) {
+		if (shared) {
+			shared.add({ ...annotation, id: uuidv7(), layer: "user" });
+			if (!visibility.user) toggle("user");
+			return;
+		}
+		const id = `u-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36)}`;
+		const mark: Mark = { ...annotation, layer: "user", id };
+		if (mark.type === "pin" || mark.type === "text") edit({ tool: mark.type, draft: mark });
+		else commit([...marks, mark], { ...visibility, user: true });
+	}
+	function label(value?: string) {
+		const draft = editor?.draft;
+		if (!draft) return;
+		if (value !== undefined) {
+			const mark = { ...draft, label: value };
+			if (selected) replace(mark, selected);
+			else commit([...marks, mark], { ...visibility, user: true });
+		}
+		select(selection);
+	}
+	function remove() {
+		if (shared && selected) shared.erase(selected.id);
+		else if (selected) commit(marks.filter((mark) => mark !== selected));
+		select();
+	}
+	function clear() {
+		commit(marks.filter((mark) => !visibility[mark.layer]));
+		select();
+	}
+	function style(change: Ink) {
+		if (selected) replace({ ...selected, ...change }, selected);
+		else if (shared) setBoardInk({ ...ink, ...change });
+		else setLocalInk({ ...ink, ...change });
+	}
+	function toggle(layer?: Mark["layer"]) {
+		if (selected && (!layer || selected.layer === layer)) select();
+		save(marks, layer ? { ...visibility, [layer]: !visibility[layer] }
+			: { agent: !visible.length, user: !visible.length });
+	}
+	const editLabel = !shared && selected && !("points" in selected) ? () => edit({ tool: "select", selection, draft: selected }) : undefined;
+	function keyDown(event: KeyboardEvent) {
+		if (!editor || editor.draft || event.altKey || event.nativeEvent.isComposing) return;
+		if (event.target instanceof HTMLSelectElement && !event.ctrlKey && !event.metaKey) {
+			event.stopPropagation();
+			return;
+		}
+		const key = event.key.toLowerCase();
+		const tool = available.find(([, , shortcut]) => shortcut === key);
+		if (event.metaKey || event.ctrlKey) {
+			if (shared) return;
+			if (key === "z") event.shiftKey ? redo() : undo();
+			else if (key === "y") redo();
+			else return;
+		} else if (tool) choose(tool[0]);
+		else if ((key === "delete" || key === "backspace") && selection) remove();
+		else if (key === "escape" && selection) select();
+		else if (key === "enter" && editLabel && !(event.target instanceof HTMLButtonElement)) editLabel();
+		else return;
+		event.preventDefault();
+		event.stopPropagation();
+	}
+	return {
+		...review, available, editor, ink, selected, crop, past, future, keyDown, style, undo, redo, remove, clear,
+		choose, finish, editLabel, label, toggle, select, add, replace,
+	};
+}
+
+type Controls = ReturnType<typeof useEditor>;
 
 export function Viewer({ items, settled }: { items: PictureItem[]; settled: boolean }) {
 	const grid = useRef<HTMLDivElement>(null);
 	const [handle] = useState(() => ImageViewer.createHandle<PictureItem>());
-	const [histories, setHistories] = useState(new Map<PictureItem, History>());
-	const [editor, edit] = useState<Editor>();
-	const finish = () => edit(undefined);
+	const [index, setIndex] = useState(0);
+	const picture = items[index];
+	const controls = useEditor(picture);
+	const { marks, visible, visibility, toggle, finish, crop, shared } = controls;
+	const editor = shared && !shared.editable ? undefined : controls.editor;
+	const pixels = crop && cropPixels(picture, crop);
 	return (
 		<>
 			<ImageGrid.Root ref={grid} data-inline-images="" style={{ marginBlock: "0.75em" }}>
-				{items.map((item, index) => {
-					const { src, alt, width, height, annotations } = item;
-					const marks = histories.get(item)?.marks ?? annotations;
-					return (
-						<ImageGrid.Item
-							key={`${index}:${src}`}
-							render={settled ? <ImageViewer.Trigger handle={handle} pictures={items} index={index} /> : <div />}
-						>
-							<ImageGrid.Image src={src} alt={alt} width={width} height={height} />
-							{marks && marks.length > 0 && <Layer picture={item} marks={marks} thumbnail />}
-						</ImageGrid.Item>
-					);
-				})}
+				{items.map((item, at) => (
+					<ImageGrid.Item
+						key={item.key}
+						render={settled ? <ImageViewer.Trigger handle={handle} pictures={items} index={at} /> : <div />}
+					>
+						<ImageGrid.Image src={item.src} alt={item.alt} width={item.width} height={item.height} />
+						<Thumbnail picture={item} />
+					</ImageGrid.Item>
+				))}
 			</ImageGrid.Root>
-			<ImageViewer.Root handle={handle} onIndexChange={finish} onOpenChange={finish}>
-				<ImageViewer.Popup data-inline-viewer="" zoom={{}}>
-					<Stage
-						handle={handle}
-						grid={grid}
-						editor={editor}
-						edit={edit}
-						histories={histories}
-						change={(picture, next) => setHistories(new Map(histories).set(picture, next))}
+			<ImageViewer.Root handle={handle} onIndexChange={(at) => { finish(); setIndex(at); }} onOpenChange={finish}>
+				<ImageViewer.Popup data-inline-viewer="" zoom={{}} onKeyDownCapture={controls.keyDown}>
+					<ImageViewer.Picture<PictureItem>
+						className={editor ? styles.editing : undefined}
+						role="group" aria-label={picture.alt}
+						aria-description={visible.map((mark) => "label" in mark && mark.label ? `${mark.type}: ${mark.label}` : mark.type).join(". ")}
+						renderItem={(item) => {
+							if (item !== picture) return <Neighbor picture={item} />;
+							if (!editor && !visible.length && !shared?.connected) return undefined;
+							return <Layer picture={item} cursors={shared?.connected} marks={visible} pending={editor?.draft}
+								editor={editor && !editor.draft ? {
+									...editor, ink: controls.ink, select: controls.select, add: controls.add, replace: controls.replace,
+								} : undefined}
+							/>;
+						}}
 					/>
-					<ImageViewer.Count>{(index, count) => `${index + 1} / ${count}`}</ImageViewer.Count>
+					<ImageViewer.Count>{(at, count) => `${at + 1} / ${count}`}</ImageViewer.Count>
+					{!editor && picture.alt !== picture.filename && <span aria-hidden="true" className={styles.caption}>{picture.alt}</span>}
+					<ImageViewer.Actions>
+						{marks.length > 0 && !editor?.draft && (
+							<IconButton aria-label={visible.length ? "Hide annotations" : "Show annotations"} onClick={() => toggle()}>
+								{visible.length ? <VisibilityIcon /> : <VisibilityOffIcon />}
+							</IconButton>
+						)}
+						<IconButton disabled={shared && !shared.editable} aria-label={editor ? "Finish annotating" : "Annotate"} title={editor ? "Done" : "Annotate"}
+							onClick={() => editor ? finish() : controls.choose("pen")}>
+							{editor ? <CheckIcon /> : <DrawIcon />}
+						</IconButton>
+						<ImageViewer.Download aria-label="Download original" />
+					</ImageViewer.Actions>
+					{(shared || marks.length > 0) && !editor?.draft && <div className={styles.layers} role="group" aria-label="Annotation layers">
+						{shared && <strong title={`Canvas board: ${picture.board}`}>{shared.status}</strong>}
+						{(["agent", "user"] as const).map((layer) => (
+							<button key={layer} aria-label={`${layer === "agent" ? "Agent" : shared ? "People" : "My"} annotations`}
+								aria-pressed={visibility[layer]} onClick={() => toggle(layer)}>
+								{visibility[layer] ? <VisibilityIcon /> : <VisibilityOffIcon />}{layer === "agent" ? "Agent" : shared ? "People" : "Mine"}
+							</button>
+						))}
+					</div>}
+					{shared?.error && <span className={styles.warning} role="alert">{shared.error}</span>}
+					{controls.unsaved && <span className={styles.warning} role="alert">Edits couldn’t be saved on this device.</span>}
+					{editor?.draft ? <LabelForm draft={editor.draft} finish={controls.label} /> : editor && (
+						<div className={styles.bar} role="group" aria-label="Annotation tools">
+							<Toolbar controls={controls} tool={editor.tool} />
+							<div className={styles.exports}>
+								{pixels && <button className={styles.clearCrop} onClick={() => controls.select()} aria-label="Clear selection">
+									<CloseIcon />{pixels.width} × {pixels.height}
+								</button>}
+								<Export key={crop ? "area" : "full"} picture={picture} marks={visible} crop={crop} grid={grid} close={handle.close} />
+							</div>
+						</div>
+					)}
 					<ImageViewer.Close />
 					<ImageViewer.Previous />
 					<ImageViewer.Next />
@@ -55,219 +207,88 @@ export function Viewer({ items, settled }: { items: PictureItem[]; settled: bool
 	);
 }
 
-type StageProps = ViewerProps & {
-	editor?: Editor;
-	edit: (next?: Editor) => void;
-	histories: Map<PictureItem, History>;
-	change: (picture: PictureItem, next: History) => void;
-};
+function Neighbor({ picture }: { picture: PictureItem }) {
+	const { visible } = useReview(picture);
+	return visible.length ? <Layer picture={picture} marks={visible} />
+		: <img className={styles.image} src={picture.src} draggable={false} alt={picture.alt} />;
+}
 
-function Stage({ handle, grid, editor, edit, histories, change }: StageProps) {
-	const { picture } = ImageViewer.usePicture<PictureItem>();
-	const [hidden, setHidden] = useState<PictureItem>();
-	const { marks, past, future } = histories.get(picture) ?? { marks: picture.annotations ?? [], past: [], future: [] };
-	const commit = (next: Annotation[]) => change(picture, { marks: next, past: [...past, marks], future: [] });
-	const pin = editor?.pin;
-	function add(mark: Annotation) {
-		if (mark.type === "pin") edit({ tool: "pin", pin: mark });
-		else commit([...marks, mark]);
-	}
-	const toggle = () => {
-		setHidden(undefined);
-		edit(editor ? undefined : { tool: "pen" });
-	};
+function symbol(shape: React.ReactNode) {
+	return <svg viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none" strokeLinejoin="round" aria-hidden="true">{shape}</svg>;
+}
+
+const tools = [
+	["select", "Select", "v", symbol(<path d="M4 3l16 10-8 1-4 7z" />)],
+	["area", "Select area", "s", symbol(<rect x="3" y="4" width="18" height="16" rx="1" strokeDasharray="4 3" />)],
+	["pen", "Pen", "p", <DrawIcon />],
+	["highlighter", "Highlighter", "h", symbol(<path d="M5 14l10-11 6 6-11 10zM7 16l-4 4h6M3 22h18" />)],
+	["arrow", "Arrow", "a", <ArrowUpwardIcon style={{ transform: "rotate(45deg)" }} />],
+	["rectangle", "Rectangle", "r", symbol(<rect x="3" y="5" width="18" height="14" rx="1" />)],
+	["ellipse", "Ellipse", "e", symbol(<ellipse cx="12" cy="12" rx="10" ry="7" />)],
+	["text", "Text", "t", <TitleIcon />],
+	["pin", "Pin", "i", <KeepIcon />],
+] as const;
+
+function Toolbar({ controls, tool }: { controls: Controls; tool: Tool }) {
+	const { selected, ink, style, remove, editLabel, visible, choose, undo, redo, past, future, clear } = controls;
+	const color = (selected ?? ink).color ?? ((selected?.type ?? tool) === "highlighter" ? "yellow" : "red");
+	const weight = (selected ?? ink).weight ?? 1;
+	const widths: number[] = controls.shared ? Object.values(weights) : [0.5, 1, 1.5, 2, 3];
+	if (!widths.includes(weight)) widths.push(weight);
 	return (
 		<>
-			<ImageViewer.Picture<PictureItem>
-				className={editor ? styles.editing : undefined}
-				role="group"
-				aria-label={picture.alt}
-				aria-description={hidden === picture || !marks.length ? undefined : marks.map((mark) =>
-					"label" in mark && mark.label ? `${mark.type}: ${mark.label}` : mark.type).join(". ")}
-				renderItem={(item) => {
-					const active = item === picture ? editor : undefined;
-					const layer = histories.get(item)?.marks ?? item.annotations ?? [];
-					if (hidden === item || (!active && !layer.length)) return undefined;
-					return <Layer picture={item} marks={layer} editor={active} add={add} />;
-				}}
-			/>
-			{!editor && picture.alt !== picture.filename && <span aria-hidden="true" className={styles.caption}>{picture.alt}</span>}
-			<ImageViewer.Actions>
-				{!editor && marks.length > 0 && (
-					<IconButton aria-label={hidden === picture ? "Show annotations" : "Hide annotations"}
-						onClick={() => setHidden(hidden === picture ? undefined : picture)}>
-						{hidden === picture ? <VisibilityOffIcon /> : <VisibilityIcon />}
-					</IconButton>
-				)}
-				<IconButton aria-label={editor ? "Finish annotating" : "Annotate"} title={editor ? "Done" : "Annotate"} onClick={toggle}>
-					{editor ? <CheckIcon /> : <DrawIcon />}
-				</IconButton>
-				<ImageViewer.Download aria-label="Download original" />
-			</ImageViewer.Actions>
-			{pin ? (
-				<PinComment finish={(label) => {
-					if (label !== undefined) commit([...marks, { type: "pin", x: pin.x, y: pin.y, label }]);
-					edit({ tool: "pin" });
-				}} />
-			) : editor && (
-				<div className={styles.bar} role="group" aria-label="Annotation tools">
-					{tools.map(([tool, title, icon]) => (
-						<button key={tool} aria-label={title} title={title} aria-pressed={editor.tool === tool} onClick={() => edit({ tool })}>
-							{icon}
-						</button>
-					))}
-					<span className={styles.divider} />
-					<button aria-label="Undo" title="Undo" disabled={!past.length} onClick={() => change(picture, {
-						marks: past[past.length - 1], past: past.slice(0, -1), future: [marks, ...future],
-					})}><UndoIcon /></button>
-					<button aria-label="Redo" title="Redo" disabled={!future.length} onClick={() => change(picture, {
-						marks: future[0], past: [...past, marks], future: future.slice(1),
-					})}><RedoIcon /></button>
-					<button aria-label="Clear annotations" title="Clear annotations" disabled={!marks.length} onClick={() => commit([])}>
-						<DeleteIcon />
+			<div className={styles.tools}>
+				{controls.available.map(([name, title, key, icon]) => (
+					<button key={name} aria-label={title} aria-keyshortcuts={key} title={`${title} (${key.toUpperCase()})`}
+						aria-pressed={tool === name} onClick={() => choose(name)}>
+						{icon}
 					</button>
-					<span className={styles.divider} />
-					<Export key={picture.src} handle={handle} grid={grid} picture={picture} marks={marks} />
-				</div>
-			)}
+				))}
+			</div>
+			<div className={styles.adjust}>
+				<label className={styles.swatch} title={`Color: ${color}`} style={{ color: palette[color] }}>
+					<select aria-label="Color" value={color} onChange={(e) => style({ color: e.target.value as keyof typeof palette })}>
+						{(controls.shared ? boardColors : Object.keys(palette)).map((key) => <option key={key} value={key}>{key}</option>)}
+					</select>
+				</label>
+				<label className={styles.weight} title="Stroke width / text size">
+					<span style={{ height: `${3 * weight}px` }} />
+					<select aria-label="Stroke width" value={weight} onChange={(e) => style({ weight: Number(e.target.value) })}>
+						{widths.map((n) => <option key={n} value={n}>{Number(n.toFixed(2))}×</option>)}
+					</select>
+				</label>
+				{editLabel && <button aria-label="Edit label" title="Edit label" onClick={editLabel}><EditIcon /></button>}
+				{!controls.shared && <>
+					<button aria-label="Undo" title="Undo" disabled={!past.length} onClick={undo}><UndoIcon /></button>
+					<button aria-label="Redo" title="Redo" disabled={!future.length} onClick={redo}><RedoIcon /></button>
+				</>}
+				{selected ? <button aria-label="Delete annotation" title="Delete annotation" onClick={remove}><DeleteIcon /></button>
+					: !controls.shared && <button aria-label="Clear annotations" title="Clear visible annotations" disabled={!visible.length} onClick={clear}>Clear</button>}
+			</div>
 		</>
 	);
 }
 
-function PinComment({ finish }: { finish: (label?: string) => void }) {
+function LabelForm({ draft, finish }: { draft: Mark; finish: (label?: string) => void }) {
+	const pin = draft.type === "pin";
 	return (
 		<form className={styles.bar} onSubmit={(event) => {
 			event.preventDefault();
-			finish(String(new FormData(event.currentTarget).get("note")).trim());
+			const text = String(new FormData(event.currentTarget).get("note")).trim();
+			if (text || draft.type !== "text") finish(text);
 		}}>
 			<input
-				autoFocus name="note" aria-label="Pin comment" placeholder="Add a comment…" maxLength={120}
+				autoFocus name="note" aria-label={pin ? "Pin comment" : "Annotation text"} maxLength={120}
+				defaultValue={"label" in draft ? draft.label : ""} required={draft.type === "text"}
+				placeholder={pin ? "Add a comment…" : "Enter text…"}
 				onKeyDown={(event) => {
 					if (event.key !== "Escape") return;
 					event.stopPropagation();
 					finish();
 				}}
 			/>
-			<button type="button" aria-label="Cancel pin" onClick={() => finish()}><CloseIcon /></button>
-			<button type="submit" aria-label="Add pin" className={styles.primary}><CheckIcon /></button>
+			<button type="button" aria-label={pin ? "Cancel pin" : "Cancel label"} onClick={() => finish()}><CloseIcon /></button>
+			<button type="submit" aria-label={pin ? "Save pin" : "Save label"} className={styles.primary}><CheckIcon /></button>
 		</form>
-	);
-}
-
-const tools = [
-	["pen", "Pen", <DrawIcon />],
-	["arrow", "Arrow", <ArrowUpwardIcon style={{ transform: "rotate(45deg)" }} />],
-	["rectangle", "Rectangle", (
-		<svg viewBox="0 0 24 24" aria-hidden="true">
-			<rect x="3" y="5" width="18" height="14" rx="1" stroke="currentColor" strokeWidth="2" fill="none" />
-		</svg>
-	)],
-	["pin", "Pin", <KeepIcon />],
-] as const;
-
-type CanvasEvent = PointerEvent<HTMLCanvasElement>;
-
-function position(event: CanvasEvent): Point {
-	const box = event.currentTarget.getBoundingClientRect();
-	const unit = (value: number) => Math.max(0, Math.min(1, value));
-	return { x: unit((event.clientX - box.left) / box.width), y: unit((event.clientY - box.top) / box.height) };
-}
-
-function Layer({ picture, marks, editor, add, thumbnail }: {
-	picture: PictureItem; marks: Annotation[]; editor?: Editor; add?: (mark: Annotation) => void; thumbnail?: boolean;
-}) {
-	const canvas = useRef<HTMLCanvasElement>(null);
-	const stroke = useRef<Point[]>([]);
-	const [preview, setPreview] = useState<Annotation>();
-	const scale = Math.min(1, (thumbnail ? 512 : 2048) / Math.max(picture.width, picture.height));
-	useLayoutEffect(() => {
-		const ctx = canvas.current?.getContext("2d");
-		if (!ctx) return;
-		ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-		const pending: Annotation | undefined = editor?.pin ? { type: "pin", ...editor.pin } : preview;
-		paint(ctx, pending ? [...marks, pending] : marks);
-	}, [marks, preview, editor]);
-
-	// Capture before the viewer interprets a stroke as a pan, swipe or dismissal.
-	function draw(event: CanvasEvent) {
-		if (!editor || !add) return;
-		event.stopPropagation();
-		if (!event.isPrimary || editor.pin) return;
-		if (event.type === "pointerdown") {
-			if (event.button !== 0) return;
-			event.currentTarget.setPointerCapture(event.pointerId);
-			stroke.current = [];
-		} else if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-		stroke.current.push(position(event));
-		const mark = shape(editor.tool, stroke.current);
-		if (event.type === "pointerup") {
-			setPreview(undefined);
-			add(mark);
-		} else setPreview(mark);
-	}
-	return (
-		<>
-			{!thumbnail && <img className={styles.image} src={picture.src} draggable={false} alt="" />}
-			<canvas
-				ref={canvas} className={styles.overlay} data-editing={editor ? "" : undefined}
-				width={Math.max(1, Math.round(picture.width * scale))} height={Math.max(1, Math.round(picture.height * scale))}
-				onPointerDownCapture={draw} onPointerMoveCapture={draw} onPointerUpCapture={draw}
-				onLostPointerCapture={() => setPreview(undefined)}
-			/>
-		</>
-	);
-}
-
-// A viewer is portaled out of its conversation. Drop only on the originating grid's AttachDrop,
-// never on another open conversation's composer. Pi accepts the drop only when it can attach.
-function attach(grid: HTMLDivElement | null, file: File) {
-	const target = grid?.closest("[data-attach-drop]");
-	if (!target) return false;
-	const dataTransfer = new DataTransfer();
-	dataTransfer.items.add(file);
-	return !target.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
-}
-
-function Export({ handle, grid, picture, marks }: ViewerProps & { picture: PictureItem; marks: Annotation[] }) {
-	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState("");
-	const mounted = useRef<HTMLButtonElement>(null);
-	async function save(toMessage: boolean) {
-		setBusy(true);
-		setError("");
-		try {
-			const file = await flatten(picture, marks);
-			if (!mounted.current) return;
-			if (toMessage) {
-				// Pi Files expands an attached image for the agent only up to 20 MiB.
-				if (file.size > 20 * 1024 * 1024) return setError("PNG exceeds the 20 MiB agent image limit. Download it instead.");
-				if (!attach(grid.current, file)) return setError("This conversation can't attach files. Download the PNG instead.");
-				handle.close();
-			} else {
-				const link = document.createElement("a");
-				link.href = URL.createObjectURL(file);
-				link.download = file.name;
-				link.click();
-				setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-			}
-		} catch {
-			setError("Couldn't export this image. Your annotations are still here.");
-		} finally {
-			setBusy(false);
-		}
-	}
-	return (
-		<>
-			{error && <span className={styles.error} role="alert">{error}</span>}
-			<button
-				ref={mounted} disabled={busy || !marks.length} onClick={() => save(false)}
-				aria-label="Download annotated PNG" title="Download annotated PNG"
-			>
-				<DownloadIcon />
-			</button>
-			<button aria-label="Attach to message" className={styles.primary} disabled={busy || !marks.length} onClick={() => save(true)}>
-				Attach to message
-			</button>
-		</>
 	);
 }
