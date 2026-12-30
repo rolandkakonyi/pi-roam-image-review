@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0]
 
 - Link an image to a Pi Roam Canvas board for experimental shared reviews
   with other people and agents.

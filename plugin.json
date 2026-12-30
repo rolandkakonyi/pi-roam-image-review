@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "rolandk.pictures",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"title": "Inline images",
 	"description": "Show local images in tool calls and assistant replies and open them in a full-screen viewer.",
 	"requires": ["pi.harness", "pi.transcript", "pi.files", "pi.sessions", "pi.environments", "pi.canvas"]
