@@ -1,23 +1,28 @@
 # Inline images
 
+[![npm version for @rolandkdev/pi-roam-inline-image](https://img.shields.io/npm/v/@rolandkdev/pi-roam-inline-image.svg)](https://www.npmjs.com/package/@rolandkdev/pi-roam-inline-image)
+
 Preview local images in a Pi Roam conversation. Each `show_images` call
 creates its own gallery right in the transcript. Click any thumbnail to
 open the full-screen viewer without opening a side pane.
 
 ![One inline gallery with three views of an alpine lake](screenshots/inline.png)
 
-## Install
+## Installation
 
-In Pi Roam, open **Plugins** and add `git:github.com/rolandkakonyi/pi-roam-inline-image`
+In Pi Roam, open **Plugins** and add `npm:@rolandkdev/pi-roam-inline-image`
 as a source. Or run this while Pi Roam is running:
 
 ```sh
-pi-roam plugin install git:github.com/rolandkakonyi/pi-roam-inline-image
+pi-roam plugin install npm:@rolandkdev/pi-roam-inline-image
 ```
 
-The plugin uses Pi Roam's 1.x API starting at 1.10.0. It replaces the
-transcript's `AnswerFoot` component, so it cannot share that slot with
-another plugin.
+To follow the repository's default branch instead, use
+`git:github.com/rolandkakonyi/pi-roam-inline-image` as the source.
+
+The plugin requires Pi Roam 1.x (1.10.0 or later) and the built-in Canvas
+plugin. It replaces the transcript's `AnswerFoot` component, so it cannot
+share that slot with another plugin.
 
 ## Use
 
