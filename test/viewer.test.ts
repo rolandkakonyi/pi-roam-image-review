@@ -105,6 +105,8 @@ it("browses each show_images call as a separate inline gallery, including Code M
 		"Here are the pictures.",
 	]);
 	for (const name of ["one image.gif", "two.gif", "three.gif", solo]) await writeFile(join(folder, name), pixel);
+	// Fit both galleries so the transcript can't scroll the second thumbnail out from under the pointer.
+	await browser.size({ ...DESKTOP, height: 1200 });
 	await ask();
 	const galleries = "[data-transcript-results] [data-inline-images]";
 	const viewer = "[data-inline-viewer]";
