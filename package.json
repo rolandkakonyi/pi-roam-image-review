@@ -1,5 +1,5 @@
 {
-	"name": "@rolandkdev/pi-roam-image-review",
+	"name": "pi-roam-image-review",
 	"version": "0.2.1",
 	"description": "View local images inline, annotate them, and review them with your assistant or teammates.",
 	"keywords": ["pi-roam", "pi-roam-plugin", "image-viewer", "inline-images", "image-review", "annotation"],

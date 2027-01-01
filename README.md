@@ -1,6 +1,6 @@
 # Image Review
 
-[![npm version for @rolandkdev/pi-roam-image-review](https://img.shields.io/npm/v/@rolandkdev/pi-roam-image-review.svg)](https://www.npmjs.com/package/@rolandkdev/pi-roam-image-review)
+[![npm version for pi-roam-image-review](https://img.shields.io/npm/v/pi-roam-image-review.svg)](https://www.npmjs.com/package/pi-roam-image-review)
 
 View local images inline, annotate them, and review them with your assistant
 or teammates. Each `show_images` call creates a gallery in your Pi Roam
@@ -11,11 +11,11 @@ draft or work together on a shared Canvas board (experimental).
 
 ## Installation
 
-In Pi Roam, open **Plugins** and add `npm:@rolandkdev/pi-roam-image-review`
+In Pi Roam, open **Plugins** and add `npm:pi-roam-image-review`
 as a source. Or run this while Pi Roam is running:
 
 ```sh
-pi-roam plugin install npm:@rolandkdev/pi-roam-image-review
+pi-roam plugin install npm:pi-roam-image-review
 ```
 
 To follow the repository's default branch instead, use
@@ -28,7 +28,7 @@ share that slot with another plugin.
 ### Upgrading from Inline images
 
 If you installed `npm:@rolandkdev/pi-roam-inline-image`, remove that source
-in **Plugins**, then add `npm:@rolandkdev/pi-roam-image-review` for future
+in **Plugins**, then add `npm:pi-roam-image-review` for future
 updates. npm does not switch package names automatically. Both packages
 use the same plugin ID (`rolandk.pictures`), so use only one source at a time.
 Existing `show_images` calls need no changes.
