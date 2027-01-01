@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1]
+
+- Inline images is now **Image Review**. For npm installs, remove the
+  `npm:@rolandkdev/pi-roam-inline-image` source in Pi Roam, then add
+  `npm:@rolandkdev/pi-roam-image-review`. The plugin ID (`rolandk.pictures`)
+  and `show_images` tool are unchanged.
+
 ## [0.2.0]
 
 - Link an image to a Pi Roam Canvas board for experimental shared reviews
