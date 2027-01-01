@@ -7,6 +7,7 @@ import {
 import { type KeyboardEvent, useRef, useState } from "react";
 import { cropPixels, palette, type PictureItem } from "./annotations.ts";
 import { boardColors, weights } from "./board.ts";
+import { Comparison } from "./comparison.tsx";
 import { Export } from "./export.tsx";
 import { type Ink, Layer, type Selection, Thumbnail, type Tool } from "./layer.tsx";
 import type { Annotation, Mark } from "./plugin.ts";
@@ -128,11 +129,30 @@ export function Viewer({ items, settled }: { items: PictureItem[]; settled: bool
 	const grid = useRef<HTMLDivElement>(null);
 	const [handle] = useState(() => ImageViewer.createHandle<PictureItem>());
 	const [index, setIndex] = useState(0);
+	const [before, setBefore] = useState<number>();
 	const picture = items[index];
 	const controls = useEditor(picture);
 	const { marks, visible, visibility, toggle, finish, crop, shared } = controls;
 	const editor = shared && !shared.editable ? undefined : controls.editor;
 	const pixels = crop && cropPixels(picture, crop);
+	const description = visible.map((mark) => "label" in mark && mark.label ? `${mark.type}: ${mark.label}` : mark.type).join(". ");
+	const drawing = editor || visible.length || shared?.connected
+		? <Layer key={picture.key} picture={picture} cursors={shared?.connected} marks={visible} pending={editor?.draft}
+			editor={editor && !editor.draft ? {
+				...editor, ink: controls.ink, select: controls.select, add: controls.add, replace: controls.replace,
+			} : undefined}
+		/> : undefined;
+
+	const warnings = <>
+		{shared?.error && <span className={styles.warning} role="alert">{shared.error}</span>}
+		{controls.unsaved && <span className={styles.warning} role="alert">Edits couldn’t be saved on this device.</span>}
+	</>;
+
+	function compare(original: number | undefined, revised: number) {
+		if (revised !== index || original === undefined || before === undefined) finish();
+		setBefore(original);
+		setIndex(revised);
+	}
 	return (
 		<>
 			<ImageGrid.Root ref={grid} data-inline-images="" style={{ marginBlock: "0.75em" }}>
@@ -146,24 +166,31 @@ export function Viewer({ items, settled }: { items: PictureItem[]; settled: bool
 					</ImageGrid.Item>
 				))}
 			</ImageGrid.Root>
-			<ImageViewer.Root handle={handle} onIndexChange={(at) => { finish(); setIndex(at); }} onOpenChange={finish}>
+			<ImageViewer.Root handle={handle} index={index} onIndexChange={(at, details) => {
+				if (before !== undefined && details.reason === "keyboard") return details.cancel();
+				compare(undefined, at);
+			}} onOpenChange={() => { finish(); setBefore(undefined); }}>
 				<ImageViewer.Popup data-inline-viewer="" zoom={{}} onKeyDownCapture={controls.keyDown}>
-					<ImageViewer.Picture<PictureItem>
-						className={editor ? styles.editing : undefined}
-						role="group" aria-label={picture.alt}
-						aria-description={visible.map((mark) => "label" in mark && mark.label ? `${mark.type}: ${mark.label}` : mark.type).join(". ")}
-						renderItem={(item) => {
-							if (item !== picture) return <Neighbor picture={item} />;
-							if (!editor && !visible.length && !shared?.connected) return undefined;
-							return <Layer picture={item} cursors={shared?.connected} marks={visible} pending={editor?.draft}
-								editor={editor && !editor.draft ? {
-									...editor, ink: controls.ink, select: controls.select, add: controls.add, replace: controls.replace,
-								} : undefined}
-							/>;
-						}}
-					/>
-					<ImageViewer.Count>{(at, count) => `${at + 1} / ${count}`}</ImageViewer.Count>
-					{!editor && picture.alt !== picture.filename && <span aria-hidden="true" className={styles.caption}>{picture.alt}</span>}
+					{before !== undefined ? (
+						<Comparison items={items} before={before} after={index} change={compare}
+							editing={!!editor} drafting={!!editor?.draft} description={description}
+							reference={<Neighbor picture={items[before]} />} warnings={warnings}>
+							{drawing ?? <img className={styles.image} src={picture.src} draggable={false} alt={picture.alt} />}
+						</Comparison>
+					) : (
+						<ImageViewer.Picture<PictureItem>
+							className={editor ? styles.editing : undefined}
+							role="group" aria-label={picture.alt} aria-description={description}
+							renderItem={item => item === picture ? drawing : <Neighbor picture={item} />}
+						/>
+					)}
+					<ImageViewer.Count>{(at, count) => <>{at + 1} / {count}
+						<button className={styles.compareToggle} aria-label="Compare images" aria-pressed={before !== undefined} disabled={!!editor?.draft}
+							onClick={() => before !== undefined ? compare(undefined, index) : compare(Math.max(0, index - 1), index || 1)}>
+							{symbol(<path d="M3 4h18v16H3zM12 4v16"/>)}{before !== undefined ? "Exit compare" : "Compare"}
+						</button>
+					</>}</ImageViewer.Count>
+					{before === undefined && !editor && picture.alt !== picture.filename && <span aria-hidden="true" className={styles.caption}>{picture.alt}</span>}
 					<ImageViewer.Actions>
 						{marks.length > 0 && !editor?.draft && (
 							<IconButton aria-label={visible.length ? "Hide annotations" : "Show annotations"} onClick={() => toggle()}>
@@ -174,7 +201,7 @@ export function Viewer({ items, settled }: { items: PictureItem[]; settled: bool
 							onClick={() => editor ? finish() : controls.choose("pen")}>
 							{editor ? <CheckIcon /> : <DrawIcon />}
 						</IconButton>
-						<ImageViewer.Download aria-label="Download original" />
+						<ImageViewer.Download aria-label={before === undefined ? "Download original" : "Download unmarked after image"} />
 					</ImageViewer.Actions>
 					{(shared || marks.length > 0) && !editor?.draft && <div className={styles.layers} role="group" aria-label="Annotation layers">
 						{shared && <strong title={`Canvas board: ${picture.board}`}>{shared.status}</strong>}
@@ -185,8 +212,7 @@ export function Viewer({ items, settled }: { items: PictureItem[]; settled: bool
 							</button>
 						))}
 					</div>}
-					{shared?.error && <span className={styles.warning} role="alert">{shared.error}</span>}
-					{controls.unsaved && <span className={styles.warning} role="alert">Edits couldn’t be saved on this device.</span>}
+					{before === undefined && warnings}
 					{editor?.draft ? <LabelForm draft={editor.draft} finish={controls.label} /> : editor && (
 						<div className={styles.bar} role="group" aria-label="Annotation tools">
 							<Toolbar controls={controls} tool={editor.tool} />
@@ -199,8 +225,7 @@ export function Viewer({ items, settled }: { items: PictureItem[]; settled: bool
 						</div>
 					)}
 					<ImageViewer.Close />
-					<ImageViewer.Previous />
-					<ImageViewer.Next />
+					{before === undefined && <><ImageViewer.Previous /><ImageViewer.Next /></>}
 				</ImageViewer.Popup>
 			</ImageViewer.Root>
 		</>

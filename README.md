@@ -66,6 +66,23 @@ the original file. When zoomed in, arrow keys pan. Press Escape to return to cha
 
 ![The second of three images with its caption, navigation and download controls](screenshots/viewer.png)
 
+## Compare revisions
+
+Open a gallery with at least two images and choose **Compare**. Pick a
+**Before** and an **After** from the numbered lists. Choosing the other
+side's image swaps them.
+
+- **Side by side** shows both images. **Reveal** overlays them: drag the
+  divider or focus it and use the arrow keys. Home and End show one side.
+- Use the wheel, pinch or press **+** and **−** to zoom. Drag to pan both
+  images together. Click the percentage to fit them again. Each image keeps
+  its proportions, so differently shaped screenshots may not line up exactly.
+- **Before** is read-only. Choose **Annotate** to mark **After**, and drag
+  on **Before** to pan while drawing tools are active. Layer controls,
+  downloads and feedback apply only to **After**, not the combined view.
+
+**Exit compare** returns to the revised image in the gallery.
+
 ## Review an image
 
 Open a thumbnail, then choose **Annotate** (the pen icon). Use the color and

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.0]
+
+- Compare any two images in a gallery side by side or drag a divider to
+  reveal changes. Zoom and pan both images together with a mouse, keyboard
+  or touch gestures.
+- Annotate the revised image while keeping the original visible. Downloads
+  and feedback apply only to the revision.
+
 ## [0.2.1]
 
 - Inline images is now **Image Review**. For npm installs, remove the

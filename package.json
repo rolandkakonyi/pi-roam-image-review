@@ -1,6 +1,6 @@
 {
 	"name": "pi-roam-image-review",
-	"version": "0.2.1",
+	"version": "0.3.0",
 	"description": "View local images inline, annotate them, and review them with your assistant or teammates.",
 	"keywords": ["pi-roam", "pi-roam-plugin", "image-viewer", "inline-images", "image-review", "annotation"],
 	"repository": {
@@ -11,7 +11,7 @@
 		"access": "public",
 		"registry": "https://registry.npmjs.org/"
 	},
-	"files": ["plugin.json", "plugin.ts", "worker.ts", "web.tsx", "images.ts", "viewer.tsx", "annotations.ts", "review.ts", "board.ts", "shared.tsx", "layer.tsx", "export.tsx", "viewer.module.css", "tsconfig.json", "CHANGELOG.md", "SECURITY.md"],
+	"files": ["plugin.json", "plugin.ts", "worker.ts", "web.tsx", "images.ts", "viewer.tsx", "comparison.tsx", "annotations.ts", "review.ts", "board.ts", "shared.tsx", "layer.tsx", "export.tsx", "viewer.module.css", "tsconfig.json", "CHANGELOG.md", "SECURITY.md"],
 	"type": "module",
 	"engines": { "node": ">=26.15.1" },
 	"scripts": {
