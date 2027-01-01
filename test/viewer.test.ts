@@ -31,7 +31,7 @@ async function openTranscript(t: TestContext, answer: (folder: string) => string
 	t.after(() => rm(folder, { recursive: true, force: true }));
 	const plugin = join(folder, "plugin");
 	for (const file of [
-		"plugin.json", "plugin.ts", "worker.ts", "web.tsx", "images.ts", "viewer.tsx", "annotations.ts", "review.ts",
+		"plugin.json", "plugin.ts", "worker.ts", "web.tsx", "images.ts", "viewer.tsx", "comparison.tsx", "annotations.ts", "review.ts",
 		"shared.tsx", "board.ts", "layer.tsx", "export.tsx", "viewer.module.css",
 	]) await cp(file, join(plugin, file));
 
@@ -229,14 +229,14 @@ it("preserves order and releases broken, displayed and late images on cancellati
 	await browser.wait("revoked.includes(late.src)");
 });
 
-async function blankImage(browser: Browser) {
+async function blankImage(browser: Browser, width = 640, height = 400) {
 	return Buffer.from(await browser.evaluate<string>(`(() => {
 		const canvas = document.createElement('canvas');
-		canvas.width = 640;
-		canvas.height = 400;
+		canvas.width = ${width};
+		canvas.height = ${height};
 		const ctx = canvas.getContext('2d');
 		ctx.fillStyle = 'white';
-		ctx.fillRect(0, 0, 640, 400);
+		ctx.fillRect(0, 0, canvas.width, canvas.height);
 		return canvas.toDataURL().split(',')[1];
 	})()`), "base64");
 }
@@ -684,4 +684,119 @@ it("does not fall back to private editing when a linked board is unavailable", a
 	await click("Next image");
 	await click("Annotate");
 	await browser.wait(`document.querySelector('${canvas}')`);
+	await click("Compare images");
+	await editor(browser).choose("Before image", "1");
+	await browser.wait(`document.querySelector('${viewer} [aria-label="Annotate"]').disabled`);
+	assert.equal(await browser.evaluate(`document.querySelector('${canvas}')`), null);
+});
+
+it("compares a gallery pair with linked zoom and pan and edits only the revision", async (t) => {
+	const { browser, folder, ask } = await openTranscript(t, () => "![Original](one.png) ![Draft](two.png) ![Final](three.png)");
+	const image = await blankImage(browser);
+	for (const name of ["one", "two", "three"]) await writeFile(join(folder, `${name}.png`), image);
+	await ask();
+	const { viewer, canvas, click, choose, key } = editor(browser);
+	const before = '[data-compare-pane="Before"]';
+	const after = '[data-compare-pane="After"]';
+	const slider = '[aria-label="Reveal before image"]';
+	await browser.click(`${grid} button`);
+	await browser.settled(viewer);
+	await click("Compare images");
+	await browser.wait(`document.querySelector('${before} img[alt="Original"]') && document.querySelector('${after} img[alt="Draft"]')`);
+	await choose("After image", "2");
+	await browser.wait(`document.querySelector('${after} img[alt="Final"]')`);
+	const fitted = await browser.box(`${before} img`);
+	await click("Zoom in");
+	await browser.wait(`document.querySelector('${before} img').getBoundingClientRect().width > ${fitted.width * 1.4}`);
+	const leftZoomed = await browser.box(`${before} img`);
+	const zoomed = await browser.box(`${after} img`);
+	await browser.drag(before, fitted.x + fitted.width * 0.6, fitted.y + fitted.height * 0.6);
+	await browser.wait(`document.querySelector('${after} img').getBoundingClientRect().left > ${zoomed.x + 10}`);
+	const left = await browser.box(`${before} img`);
+	const right = await browser.box(`${after} img`);
+	assert.ok(Math.abs(left.width - right.width) < 0.01);
+	assert.ok(Math.abs(left.y - right.y) < 0.01);
+	assert.ok(Math.abs((left.x - leftZoomed.x) - (right.x - zoomed.x)) < 1);
+	await click("Reset zoom");
+	await browser.call("Input.dispatchMouseEvent", {
+		type: "mouseWheel", x: fitted.x + fitted.width / 2, y: fitted.y + fitted.height / 2, deltaX: 0, deltaY: -120,
+	});
+	await browser.wait(`document.querySelector('${after} img').getBoundingClientRect().width > ${fitted.width * 1.2}`);
+	await click("Reset zoom");
+	await click("Reveal");
+	await browser.wait(`document.querySelector('${slider}')`);
+	const stage = await browser.box(after);
+	const target = stage.x + stage.width * 0.25;
+	const middle = stage.y + stage.height / 2;
+	await browser.drag(slider, target, middle);
+	await browser.wait(`document.querySelector('${slider}').getAttribute('aria-valuenow') === '25'`);
+	for (const [offset, pane] of [[-40, before], [40, after]] as const) {
+		assert.ok(await browser.evaluate(`document.elementFromPoint(${target + offset}, ${middle}).closest('${pane}') !== null`));
+	}
+	await key("ArrowRight");
+	await browser.wait(`document.querySelector('${slider}').getAttribute('aria-valuenow') === '27'`);
+	await click("Side by side");
+	await click("Annotate");
+	await click("Rectangle");
+	const box = await browser.box(canvas);
+	await browser.drag(canvas, box.x + box.width * 0.8, box.y + box.height * 0.8);
+	await browser.wait(`document.querySelector('${after}[aria-description="rectangle"]')`);
+	assert.equal(await browser.evaluate(`document.querySelector('${before} canvas') === null`), true);
+	await choose("Before image", "1");
+	await browser.wait(`document.querySelector('${before} img[alt="Draft"]')`);
+	await browser.call("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: folder, browserContextId: browser.context });
+	await click("Download annotated PNG");
+	const png = await t.waitFor(() => readFile(join(folder, "three-annotated.png"), "base64"));
+	const [size, edge, center] = await sample(browser, png, [[320, 240], [400, 240]]) as number[][];
+	assert.deepEqual(size, [640, 400]);
+	assert.ok(edge[1] < 160);
+	assert.deepEqual(center, [255, 255, 255]);
+	await click("Compare images");
+	await browser.wait(`document.querySelector('${viewer}[aria-label="Final"] [aria-description="rectangle"]')`);
+	await click("Next image");
+	await browser.wait(`document.querySelector('${viewer}[aria-label="Original"] [aria-description=""]')`);
+	assert.deepEqual(browser.errors, []);
+});
+
+it("compares different aspect ratios with pinch zoom and touch reveal", async (t) => {
+	const { folder, ask, browser } = await openTranscript(t, () => "![Wide](wide.png) ![Tall](tall.png)");
+	await writeFile(join(folder, "wide.png"), await blankImage(browser));
+	await writeFile(join(folder, "tall.png"), await blankImage(browser, 400, 2400));
+	await ask();
+	await browser.size(PHONE);
+	const { viewer, click, canvas } = editor(browser);
+	await browser.click(`${grid} button`);
+	await browser.settled(viewer);
+	await click("Compare images");
+	const wide = '[data-compare-pane="Before"] img';
+	const tall = '[data-compare-pane="After"] img';
+	const a = await browser.box(wide);
+	const b = await browser.box(tall);
+	assert.ok(Math.abs(a.width / a.height - 1.6) < 0.01);
+	assert.ok(Math.abs(b.width / b.height - 1 / 6) < 0.01);
+	const x = a.x + a.width / 2, y = a.y + a.height / 2;
+	const fingers = (gap: number) => [{ x: x - gap, y, id: 1 }, { x: x + gap, y, id: 2 }];
+	await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(25) });
+	await browser.call("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: fingers(55) });
+	await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+	await browser.wait(`document.querySelector('${tall}').getBoundingClientRect().height > ${b.height * 2}`);
+	const wideScale = (await browser.box(wide)).width / a.width;
+	const tallScale = (await browser.box(tall)).height / b.height;
+	assert.ok(Math.abs(wideScale - tallScale) < 0.01);
+	await click("Reset zoom");
+	await click("Reveal");
+	await click("Annotate");
+	const slider = '[aria-label="Reveal before image"]';
+	const bar = await browser.box(slider);
+	await browser.swipe(bar.x + bar.width / 2, y, 50, y);
+	await browser.wait(`Number(document.querySelector('${slider}').getAttribute('aria-valuenow')) < 20`);
+	const box = await browser.box(canvas);
+	await browser.swipe(box.x + 10, box.y + 30, box.x + 40, box.y + 60);
+	await browser.wait(`document.querySelector('[data-compare-pane="After"][aria-description="pen"]')`);
+	await browser.escape();
+	await browser.wait(`!document.querySelector('${viewer}')`);
+	await browser.click(`${grid} button:nth-child(2)`);
+	await browser.settled(viewer);
+	assert.ok(await browser.evaluate(`document.querySelector('${viewer} [aria-description="pen"]') && !document.querySelector('${slider}')`));
+	assert.deepEqual(browser.errors, []);
 });
