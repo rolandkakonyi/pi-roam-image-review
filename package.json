@@ -1,11 +1,11 @@
 {
-	"name": "@rolandkdev/pi-roam-inline-image",
-	"version": "0.2.0",
-	"description": "Preview local images in Pi Roam conversations and browse them in a full-screen viewer.",
-	"keywords": ["pi-roam", "pi-roam-plugin", "image-viewer", "inline-images"],
+	"name": "pi-roam-image-review",
+	"version": "0.2.1",
+	"description": "View local images inline, annotate them, and review them with your assistant or teammates.",
+	"keywords": ["pi-roam", "pi-roam-plugin", "image-viewer", "inline-images", "image-review", "annotation"],
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/rolandkakonyi/pi-roam-inline-image.git"
+		"url": "git+https://github.com/rolandkakonyi/pi-roam-image-review.git"
 	},
 	"publishConfig": {
 		"access": "public",

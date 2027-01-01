@@ -1,4 +1,4 @@
-# Inline images for Pi Roam
+# Image Review for Pi Roam
 
 ## Setup and checks
 

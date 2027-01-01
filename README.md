@@ -1,28 +1,37 @@
-# Inline images
+# Image Review
 
-[![npm version for @rolandkdev/pi-roam-inline-image](https://img.shields.io/npm/v/@rolandkdev/pi-roam-inline-image.svg)](https://www.npmjs.com/package/@rolandkdev/pi-roam-inline-image)
+[![npm version for pi-roam-image-review](https://img.shields.io/npm/v/pi-roam-image-review.svg)](https://www.npmjs.com/package/pi-roam-image-review)
 
-Preview local images in a Pi Roam conversation. Each `show_images` call
-creates its own gallery right in the transcript. Click any thumbnail to
-open the full-screen viewer without opening a side pane.
+View local images inline, annotate them, and review them with your assistant
+or teammates. Each `show_images` call creates a gallery in your Pi Roam
+conversation. Open a thumbnail to mark up the image, attach feedback to a
+draft or work together on a shared Canvas board (experimental).
 
 ![One inline gallery with three views of an alpine lake](screenshots/inline.png)
 
 ## Installation
 
-In Pi Roam, open **Plugins** and add `npm:@rolandkdev/pi-roam-inline-image`
+In Pi Roam, open **Plugins** and add `npm:pi-roam-image-review`
 as a source. Or run this while Pi Roam is running:
 
 ```sh
-pi-roam plugin install npm:@rolandkdev/pi-roam-inline-image
+pi-roam plugin install npm:pi-roam-image-review
 ```
 
 To follow the repository's default branch instead, use
-`git:github.com/rolandkakonyi/pi-roam-inline-image` as the source.
+`git:github.com/rolandkakonyi/pi-roam-image-review` as the source.
 
 The plugin requires Pi Roam 1.x (1.10.0 or later) and the built-in Canvas
 plugin. It replaces the transcript's `AnswerFoot` component, so it cannot
 share that slot with another plugin.
+
+### Upgrading from Inline images
+
+If you installed `npm:@rolandkdev/pi-roam-inline-image`, remove that source
+in **Plugins**, then add `npm:pi-roam-image-review` for future
+updates. npm does not switch package names automatically. Both packages
+use the same plugin ID (`rolandk.pictures`), so use only one source at a time.
+Existing `show_images` calls need no changes.
 
 ## Use
 

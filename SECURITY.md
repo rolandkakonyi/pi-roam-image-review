@@ -1,6 +1,6 @@
 # Reporting a vulnerability
 
-[Report a vulnerability privately on GitHub](https://github.com/rolandkakonyi/pi-roam-inline-image/security/advisories/new).
+[Report a vulnerability privately on GitHub](https://github.com/rolandkakonyi/pi-roam-image-review/security/advisories/new).
 You can also open **Security and quality → Report a vulnerability** in this
 repository. Do not post vulnerability details in a public issue or pull request.
 

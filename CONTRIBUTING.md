@@ -1,10 +1,10 @@
-# Contributing to Inline images
+# Contributing to Image Review
 
 ## Before you start
 
 Small fixes and documentation improvements can go straight to a pull request.
 For a significant feature, API change or redesign, open a
-[GitHub issue](https://github.com/rolandkakonyi/pi-roam-inline-image/issues)
+[GitHub issue](https://github.com/rolandkakonyi/pi-roam-image-review/issues)
 first to discuss the problem and approach. [Report vulnerabilities privately](SECURITY.md),
 never in public issues or pull requests.
 
